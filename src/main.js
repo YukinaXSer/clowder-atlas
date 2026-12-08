@@ -446,6 +446,90 @@ function cafeEvidence(note) {
     .map(e => ({ type: e.type, ref: e.ref, cafe: text(e.cafe), version: text(e.version), label: text(e.label) }));
 }
 
+// Local source versions describe an evidence edge, independently of any Cafe document index.
+const LOCAL_EVIDENCE_STATES = { checking: '核对中', ok: '原句未变', updated: '源文已变', gone: '已不可读', unverified: '未记录可比版本', unknown: '暂时无法核对' };
+function localEvidenceStateLabel(review) {
+  return review?.scope === 'file' && review.state === 'ok' ? '全文未变' : LOCAL_EVIDENCE_STATES[review?.state || 'checking'];
+}
+function localNotePath(ref) {
+  return typeof ref === 'string' && /\.md$/i.test(ref) && !/^[\/\\]|[:\x00-\x1f\\]/.test(ref)
+    && ref.split('/').every(part => part && part !== '.' && part !== '..') ? ref : null;
+}
+function localNoteEvidence(note) {
+  return (note?.atlas_evidence || []).flatMap((e, index) => e?.type === 'note' ? [{ evidence: e, index }] : []);
+}
+async function localSHA256(text) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+}
+function localEvidenceLocator(p, content) {
+  const locator = { from: { ...p.from }, to: { ...p.to } };
+  if (typeof content !== 'string') return locator;
+  const start = offsetOfPos(content, p.from), end = offsetOfPos(content, p.to);
+  if (start < 0 || content.slice(start, end) !== p.text) return locator;
+  const lines = content.split('\n');
+  locator.whole_lines = p.from.ch === 0 && p.to.ch === lines[p.to.line]?.length;
+  for (let i = p.from.line - 1; i >= 0; i--) {
+    if (!/^#{1,6}\s+\S/.test(lines[i])) continue;
+    const heading = lines[i];
+    if (lines.filter(line => line === heading).length === 1) {
+      locator.heading = heading;
+      locator.heading_offset = p.from.line - i;
+    }
+    break;
+  }
+  return locator;
+}
+async function captureWholeNoteEvidence(file, content) {
+  return { type: 'note', ref: file.path, label: file.basename,
+    version: 'file-sha256:' + await localSHA256(content) };
+}
+async function captureLocalEvidence(p, content = null) {
+  return { type: 'note', ref: p.path, label: p.basename || p.path,
+    version: 'excerpt-sha256:' + await localSHA256(p.text), locator: localEvidenceLocator(p, content) };
+}
+function localEvidencePassage(file, content, locator) {
+  if (!locator) return lensExcerpt(file, content);
+  const pos = p => p && Number.isInteger(p.line) && p.line >= 0 && Number.isInteger(p.ch) && p.ch >= 0;
+  if (!pos(locator.from) || !pos(locator.to)) return null;
+  const lines = content.split('\n');
+  let from = { ...locator.from }, to = { ...locator.to };
+  if (locator.heading) {
+    const matches = lines.flatMap((line, i) => line === locator.heading ? [i] : []);
+    if (matches.length !== 1 || !Number.isInteger(locator.heading_offset) || locator.heading_offset < 1) return null;
+    from.line = matches[0] + locator.heading_offset;
+    to.line = from.line + locator.to.line - locator.from.line;
+    // A deleted paragraph must not drift into a different section at the old offset.
+    if (lines.slice(matches[0] + 1, to.line + 1).some(line => /^#{1,6}\s/.test(line))) return null;
+  }
+  if (locator.whole_lines) to.ch = lines[to.line]?.length;
+  if (!pos(to) || from.line >= lines.length || to.line >= lines.length || from.ch > lines[from.line].length || to.ch > lines[to.line].length) return null;
+  const start = offsetOfPos(content, from), end = offsetOfPos(content, to);
+  if (start < 0 || end <= start) return null;
+  return { path: file.path, basename: file.basename, text: content.slice(start, end), from, to };
+}
+async function readLocalEvidence(app, e) {
+  const path = localNotePath(e?.ref);
+  if (!path) return { state: 'unknown', detail: '来源路径不是库内 Markdown 笔记' };
+  const file = app.vault.getAbstractFileByPath(path);
+  if (!file || file.extension !== 'md') return { state: 'gone', detail: '源笔记已移走、删除或无法读取' };
+  try {
+    const content = await app.vault.read(file);
+    const sourceVersion = 'file-sha256:' + await localSHA256(content);
+    const savedVersion = typeof e.version === 'string' ? e.version : '';
+    const known = /^(file|excerpt)-sha256:[0-9a-f]{64}$/.test(savedVersion);
+    const scope = savedVersion.startsWith('file-') ? 'file' : 'excerpt';
+    // An excerpt without a locator cannot be replaced with the first paragraph of an unrelated section.
+    const passage = scope === 'file' ? { path: file.path, basename: file.basename, text: content, from: { line: 0, ch: 0 }, to: posOfOffset(content, content.length) }
+      : savedVersion.startsWith('excerpt-') && !e.locator ? null : localEvidencePassage(file, content, e.locator);
+    const version = scope === 'file' ? sourceVersion : passage ? 'excerpt-sha256:' + await localSHA256(passage.text) : null;
+    const state = !known ? 'unverified' : version === e.version ? 'ok' : 'updated';
+    const detail = state === 'updated' ? '源笔记在记录之后已改动，旧依据已暂扣；结晶结论尚未复核'
+      : state === 'unverified' ? '旧笔记缺少可比指纹，不能判断是否改动；核对后可记录当前原句' : '';
+    return { state, detail, file, passage, sourceVersion, version, scope };
+  } catch { return { state: 'gone', detail: '无法读取本地源笔记' }; }
+}
+
 /** Who said a cafe message, for people: the user, a cat by the name it has here, the system, or a connected source. */
 function cafeSpeakerName(speaker, speakerLabel, client) {
   if (speaker === 'user') return '用户';
@@ -1418,8 +1502,9 @@ async function lensNetwork(app, file) {
     if (candidate.path === file.path) continue;
     const fm = cache.getFileCache(candidate)?.frontmatter;
     if (!['pending', 'crystallized'].includes(fm?.memory_status)) continue;
-    if (related(candidate).some(raw => resolve(raw, candidate)?.path === file.path)) {
-      derived.push({ path: candidate.path, file: candidate, status: fm.memory_status, authors: fm.atlas_authors || [] });
+    const evidence = localNoteEvidence(SpecParser.parse(fm)).map(e => e.evidence).filter(e => e.ref === file.path);
+    if (evidence.length || related(candidate).some(raw => resolve(raw, candidate)?.path === file.path)) {
+      derived.push({ path: candidate.path, file: candidate, status: fm.memory_status, authors: fm.atlas_authors || [], evidence });
     }
   }
   for (const [path, targets] of Object.entries(cache.resolvedLinks || {})) {
@@ -1489,6 +1574,7 @@ class ProvenanceLensView extends obsidian.ItemView {
     this.registerEvent(this.app.metadataCache.on('changed', file => this._scheduleMetadataRefresh(file)));
     this.registerEvent(this.app.metadataCache.on('resolved', () => this._scheduleMetadataRefresh()));
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+      this._dirtyPaths.add(oldPath);
       if (file === this.currentFile || oldPath === this.currentFile?.path) this.refresh();
       else this._scheduleMetadataRefresh(file);
     }));
@@ -1505,7 +1591,7 @@ class ProvenanceLensView extends obsidian.ItemView {
     return JSON.stringify([
       network.incoming.map(e => [e.path, e.kind, e.line]),
       network.outgoing.map(e => [e.path, e.kind, e.file?.extension]),
-      network.derived.map(e => [e.path, e.status, e.authors])
+      network.derived.map(e => [e.path, e.status, e.authors, e.evidence])
     ]);
   }
   _scheduleMetadataRefresh(file) {
@@ -1519,6 +1605,7 @@ class ProvenanceLensView extends obsidian.ItemView {
       const network = await lensNetwork(this.app, current);
       if (generation !== this._generation) return;
       const paths = new Set([current.path, ...network.incoming.map(e => e.path), ...network.outgoing.map(e => e.path), ...network.derived.map(e => e.path)]);
+      for (const { evidence } of localNoteEvidence(this.currentNote)) paths.add(evidence.ref);
       if (dirty.some(path => paths.has(path)) || this._networkSignature(network) !== this._networkKey) await this.refresh();
     }, 100);
   }
@@ -1577,12 +1664,14 @@ class ProvenanceLensView extends obsidian.ItemView {
     const discussions = root.createDiv('atlas-lens-discussions');
     this._renderThreads(discussions, file, note);
     this._renderCitations(discussions, file, note, generation);
+    const references = root.createDiv();
+    await this._renderLocalEvidence(references, file, note, generation);
     try {
       const network = await lensNetwork(this.app, file);
       if (generation !== this._generation) return;
       this._networkKey = this._networkSignature(network);
       networkEl.empty();
-      this._renderDerived(discussions, network.derived);
+      await this._renderDerived(discussions, network.derived, generation);
       if (note?.paper_arxiv && /^\d{4}\.\d{4,5}(v\d+)?$/.test(note.paper_arxiv)) {
         const section = networkEl.createDiv('atlas-lens-section');
         section.createEl('a', { text: `论文 · arXiv ${note.paper_arxiv}`, href: `https://arxiv.org/abs/${note.paper_arxiv}`, cls: 'external-link' });
@@ -1645,6 +1734,16 @@ class ProvenanceLensView extends obsidian.ItemView {
     if (!entry.file) { card.createEl('p', { text: '源笔记尚未创建', cls: 'atlas-empty-hint' }); return; }
     if (entry.file.extension !== 'md') { card.createEl('p', { text: '附件 · 可打开查看，不摘取原句。', cls: 'atlas-empty-hint' }); return; }
     try {
+      const local = localNoteEvidence(this.currentNote).filter(({ evidence }) => evidence.ref === entry.path);
+      for (const { evidence } of local) {
+        const standing = await readLocalEvidence(this.app, evidence);
+        if (generation !== this._generation) return;
+        if (standing.state !== 'ok') {
+          const warning = card.createEl('p', { text: `${localEvidenceStateLabel(standing)}：参考来源待核对，请在透镜下方查看新内容。`, cls: 'atlas-lens-cite-state' });
+          warning.dataset.state = standing.state;
+          return;
+        }
+      }
       const content = await this.app.vault.cachedRead(entry.file);
       if (generation !== this._generation) return;
       entry.passage = inbound && entry.line == null ? null : lensExcerpt(entry.file, content, inbound ? entry.line : null);
@@ -1690,6 +1789,73 @@ class ProvenanceLensView extends obsidian.ItemView {
    * asked of the cafe after the section is drawn, and written into the line that waits for it. An answer for a lens
    * that has moved on since is dropped; nothing here redraws the lens.
    */
+  async _renderLocalEvidence(parent, file, note, generation) {
+    const entries = localNoteEvidence(note);
+    if (!entries.length) return;
+    const section = parent.createDiv('atlas-lens-section atlas-lens-local-evidence');
+    section.createEl('h5', { text: `参考来源 · ${entries.length}` });
+    const reading = this._readingState;
+    reading.referenceOpen ||= {};
+    for (const { evidence, index } of entries) {
+      const row = section.createDiv('atlas-lens-cite atlas-reference'); row.dataset.ref = evidence.ref; row.dataset.index = String(index);
+      const draw = review => {
+        if (generation !== this._generation || !row.isConnected) return;
+        row.empty();
+        row.dataset.state = review.state;
+        const head = row.createDiv('atlas-reference-head');
+        const openSource = async () => {
+          if (review.passage) await this.plugin.jumpToPassage(review.passage);
+          else if (review.file) await this.app.workspace.openLinkText(review.file.path, file.path);
+        };
+        const title = this._button(head, evidence.label || evidence.ref, openSource, 'atlas-reference-title', ['arrow-up-right']);
+        title.disabled = !review.file;
+        const label = review.state === 'ok' ? '未变' : review.state === 'updated' ? '源文已变' : localEvidenceStateLabel(review);
+        head.createEl('span', { text: label, cls: 'atlas-lens-cite-state', attr: { 'data-state': review.state } });
+        if (review.state === 'ok') return;
+        row.createEl('p', { text: review.state === 'updated' && review.passage
+          ? review.scope === 'file' ? '原参考版本已暂扣，请展开完整源文后核对。' : '原参考版本已暂扣，下方为当前源文（待核对）。'
+          : review.detail, cls: 'atlas-empty-hint' });
+        if (!review.file) return;
+        if (!review.passage) {
+          row.createEl('p', { text: '原段落无法可靠定位。请在源笔记选中新内容，再回到这里采用。', cls: 'atlas-empty-hint' });
+          const actions = row.createDiv('atlas-reference-actions');
+          this._button(actions, '打开源笔记重选', openSource, 'atlas-reference-secondary');
+          this._button(actions, '采用源笔记选段', async () => draw(await this.plugin.reviewLocalSelection(evidence)), 'atlas-reference-primary');
+          return;
+        }
+        let full = null;
+        if (review.scope === 'file') {
+          full = row.createEl('details', { cls: 'atlas-reference-full' });
+          full.open = reading.referenceOpen[index] === review.sourceVersion;
+          full.createEl('summary', { text: '展开源笔记全文后核对' });
+          full.createEl('pre', { text: review.passage.text, cls: 'atlas-reference-text' });
+        } else {
+          row.createEl('pre', { text: review.passage.text, cls: 'atlas-reference-text' });
+        }
+        const actions = row.createDiv('atlas-reference-actions');
+        this._button(actions, '对照改这篇', () => this.plugin.prepareSourceComparison(file, evidence, review), 'atlas-reference-primary');
+        const confirm = this._button(actions, '仍有效', async () => {
+          if (full && !full.open) throw Error('请先展开并查看完整源文');
+          await this.plugin.refreshLocalEvidence(file, index, evidence, review);
+          new obsidian.Notice('已记录你对这篇笔记的确认；正文保持原样');
+        }, 'atlas-reference-secondary');
+        confirm.title = '我已查看新内容，并确认这篇笔记的结论仍然适用';
+        if (!this.plugin.isCafeConnected) row.createEl('p', {
+          text: '未接入猫咖：点「对照改这篇」可先备好材料并前往连接，连上后自动带入草稿，由你发送。', cls: 'atlas-empty-hint atlas-reference-offline-hint'
+        });
+        if (full) {
+          confirm.disabled = !full.open;
+          full.addEventListener('toggle', () => {
+            if (!full.isConnected || generation !== this._generation) return;
+            reading.referenceOpen[index] = full.open ? review.sourceVersion : null;
+            confirm.disabled = !full.open;
+          });
+        }
+      };
+      draw(await readLocalEvidence(this.app, evidence));
+    }
+  }
+
   _renderCitations(parent, file, note, generation) {
     const cited = cafeEvidence(note);
     const client = this.plugin.cafeClient;
@@ -1731,15 +1897,20 @@ class ProvenanceLensView extends obsidian.ItemView {
       });
     }
   }
-  _renderDerived(parent, entries) {
-    const section = parent.createDiv('atlas-lens-section');
+  async _renderDerived(parent, entries, generation) {
+    const section = parent.createDiv('atlas-lens-section atlas-lens-derived-section');
     section.createEl('h5', { text: `由此篇提炼 · ${entries.length}` });
     if (!entries.length) section.createEl('p', { text: '研讨中的回复可存为待结晶笔记，并在这里回看。', cls: 'atlas-empty-hint' });
     for (const item of entries) {
       const card = section.createDiv('atlas-lens-derived');
+      card.dataset.path = item.path;
       const pending = item.status === 'pending';
       card.createEl('span', { text: pending ? '待审阅' : '已结晶', cls: `atlas-lens-tag ${pending ? 'is-pending' : 'is-crystallized'}` });
-      this._button(card, item.file.basename, () => this.app.workspace.openLinkText(item.path, this.currentFile.path));
+      this._button(card, item.file.basename, () => this.plugin.openReference(item.file));
+      const states = await Promise.all((item.evidence || []).map(e => readLocalEvidence(this.app, e)));
+      if (generation !== this._generation) return;
+      const changed = states.find(r => r.state !== 'ok');
+      if (changed) card.createEl('span', { text: changed.state === 'updated' ? '源文已变' : localEvidenceStateLabel(changed), cls: 'atlas-lens-cite-state', attr: { 'data-state': changed.state } });
       const authors = Array.isArray(item.authors) ? item.authors.join('、') : String(item.authors || '');
       if (authors) card.createEl('span', { text: authors, cls: 'atlas-lens-card-path' });
     }
@@ -1770,7 +1941,7 @@ class ProvenanceLensView extends obsidian.ItemView {
     if (updated) row('更新').setText(String(updated));
     if (note?.diagnostics?.length) props.createEl('p', { text: note.diagnostics.join('；'), cls: 'atlas-diagnostic-warning' });
     // What the note quotes from the cafe has its own section below (see _renderCitations); the rest is listed here.
-    const evidence = (note?.atlas_evidence || []).filter(e => !citationCoordinates(e.type, e.ref));
+    const evidence = (note?.atlas_evidence || []).filter(e => e.type !== 'note' && !citationCoordinates(e.type, e.ref));
     if (evidence.length) {
       const sources = props.createEl('details', { cls: 'atlas-lens-sources' });
       const state = this._readingState;
@@ -2024,6 +2195,12 @@ function collectStarPassages({ file, note = null, frontmatter = {}, client, sett
     add({ type: c.type, ref: c.ref, cafe: c.cafe, threadId: at.threadId || null, citation: c,
       label: c.label, sublabel: c.type === 'matter' ? '事情记忆' : '跨线对话' });
   }
+  for (const { evidence, index } of localNoteEvidence(n)) {
+    const id = JSON.stringify(['local-note', evidence.ref, index, evidence.version, evidence.locator]);
+    entries.set(id, { id, key: JSON.stringify(['local-note', evidence.ref]), type: 'note', ref: evidence.ref,
+      localEvidence: evidence, evidenceIndex: index, ownerPath: file.path, label: evidence.label || evidence.ref,
+      sublabel: '本地源笔记', actionable: Boolean(localNotePath(evidence.ref)), readonlyReason: '来源路径无法核对' });
+  }
   const source = starCoordinate(n?.atlas_source_ref || frontmatter.atlas_source_ref);
   if (source) add({ type: 'thread', ref: source, threadId: source,
     cafe: (n?.atlas_source || frontmatter.atlas_source) === 'clowder_ai' ? n?.atlas_source_cafe || frontmatter.atlas_source_cafe : '',
@@ -2150,6 +2327,7 @@ function buildMarauderIndex(allItems, mainStars, { now = Date.now(), maxFullMesh
 }
 
 function starPassageTitle(p, client) {
+  if (p.type === 'note') return p.label || p.ref;
   let label = p.label || '';
   if (p.cafe === client?.baseUrl && p.threadId && !p.citation) label = client.threads?.find(t => t.id === p.threadId)?.title || label;
   label = label.replace(/(?:thread|matter|message)_[a-zA-Z0-9_-]+/g, '').replace(/^[\s·:#-]+|[\s·:#-]+$/g, '');
@@ -2241,6 +2419,14 @@ class StarChartView extends obsidian.ItemView {
     container.empty();
     container.addClass('atlas-star-chart-container');
     this._buildChart(container);
+    const changed = file => {
+      clearTimeout(this._localEvidenceTimer);
+      this._localEvidenceTimer = setTimeout(() => this.refreshLocalEvidence(), 100);
+    };
+    this.registerEvent(this.app.metadataCache.on('changed', changed));
+    this.registerEvent(this.app.vault.on('modify', changed));
+    this.registerEvent(this.app.vault.on('delete', changed));
+    this.registerEvent(this.app.vault.on('rename', (file, oldPath) => { changed({ path: oldPath }); }));
   }
 
   async onClose() {
@@ -2249,6 +2435,7 @@ class StarChartView extends obsidian.ItemView {
 
   /** Stop the render loop and detach window/document listeners and observers from the last build. */
   _disposeChart() {
+    clearTimeout(this._localEvidenceTimer);
     this._stopLiveActivityPoll();
     this._selectGeneration++;
     this._marauderMode = false;
@@ -3137,10 +3324,26 @@ class StarChartView extends obsidian.ItemView {
 
   _paintStarCitation() { /* Current states are drawn directly on the memory filaments on the next frame. */ }
 
-  async _verifyStarCitations(generation) {
+  refreshLocalEvidence(path) {
+    const star = this._stars.find(s => s.file.path === this._selectedPath);
+    if (!star || !this._chartCanvas?.isConnected) return;
+    if (path && path !== star.file.path && !star.passages.some(p => p.localEvidence?.ref === path)) return;
+    const cache = this.app.metadataCache.getFileCache(star.file);
+    if (cache) {
+      const note = SpecParser.parse(cache.frontmatter);
+      star.cache = cache; star.note = note;
+      const original = this._allStarItems?.find(s => s.file.path === star.file.path);
+      if (original) { original.cache = cache; original.note = note; }
+    }
+    // Do not rebuild the canvas or move its camera while a person is inspecting a source.
+    this._refreshStarRecords();
+    this._verifyStarCitations(++this._selectGeneration, true);
+  }
+
+  async _verifyStarCitations(generation, localOnly = false) {
     const client = this.plugin.cafeClient;
     const star = this._stars.find(s => s.file.path === this._selectedPath);
-    const citations = (star?.passages || []).filter(p => p.citation && p.actionable && p.cafe === client?.baseUrl);
+    const citations = (star?.passages || []).filter(p => p.localEvidence || (!localOnly && p.citation && p.actionable && p.cafe === client?.baseUrl));
     // One selected star's statuses, bounded in flight. Switching selection retires the remaining queue.
     let next = 0;
     const worker = async () => {
@@ -3149,7 +3352,7 @@ class StarChartView extends obsidian.ItemView {
         this._citationStates.set(p.id, { state: 'checking' });
         this._paintStarCitation(p.id);
         let result;
-        try { result = await this.plugin.citationStanding(p.citation); } catch { result = { state: 'unknown' }; }
+        try { result = p.localEvidence ? await readLocalEvidence(this.app, p.localEvidence) : await this.plugin.citationStanding(p.citation); } catch { result = { state: 'unknown' }; }
         if (generation !== this._selectGeneration || client !== this.plugin.cafeClient || !this._chartCanvas?.isConnected) return;
         this._citationStates.set(p.id, result);
         this._paintStarCitation(p.id);
@@ -3159,6 +3362,11 @@ class StarChartView extends obsidian.ItemView {
   }
 
   _openStarPassage(p) {
+    if (p.localEvidence) {
+      const owner = this.app.vault.getAbstractFileByPath(p.ownerPath);
+      if (owner) return this.plugin.openReference(owner, p.localEvidence.ref, p.evidenceIndex);
+      return;
+    }
     const client = this.plugin.cafeClient;
     if (!p.actionable || !client?.connected || p.cafe !== client.baseUrl || client !== this._dataClient) {
       new obsidian.Notice(p.readonlyReason || '猫咖连接已变化，请重新选中这颗星');
@@ -3304,7 +3512,7 @@ class StarChartView extends obsidian.ItemView {
       if (selected || s.backlinks >= 5) this._drawStarShape(ctx, p.sx, p.sy, 5, radius, radius * 0.46, color, factor);
       else { ctx.beginPath(); ctx.arc(p.sx, p.sy, radius, 0, Math.PI * 2); ctx.fillStyle = this._hexToRGBA(color, factor * (s.backlinks ? 0.9 : 0.45)); ctx.fill(); }
       if (mar > 0.05 && s.passages.length && factor > 0.25 && !selected) {
-        const changed = s.passages.some(c => ['updated', 'gone'].includes(this._citationStates.get(c.id)?.state));
+        const changed = s.passages.some(c => !c.localEvidence && ['updated', 'gone'].includes(this._citationStates.get(c.id)?.state));
         ctx.save(); ctx.setLineDash([2.5, 3]); ctx.strokeStyle = this._hexToRGBA(changed ? '#E86A58' : '#E6BC7A', factor * mar * 0.65);
         ctx.beginPath(); ctx.arc(p.sx, p.sy, radius + 5, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
       }
@@ -3463,7 +3671,7 @@ class StarChartView extends obsidian.ItemView {
       ctx.fillStyle = this._hexToRGBA(color, alpha); ctx.strokeStyle = '#FFF6E3'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(p.x, p.y - 8); ctx.lineTo(p.x + 8, p.y); ctx.lineTo(p.x, p.y + 8); ctx.lineTo(p.x - 8, p.y); ctx.closePath(); ctx.fill(); ctx.stroke();
       const title = starPassageTitle(c, this.plugin.cafeClient);
-      const sub = crimson ? state === 'gone' ? '已不可读' : '原文已更新 · 点此核对' : !c.actionable ? '只读出处' : c.sublabel;
+      const sub = c.localEvidence ? localEvidenceStateLabel(this._citationStates.get(c.id)) : crimson ? state === 'gone' ? '已不可读' : '原文已更新 · 点此核对' : !c.actionable ? '只读出处' : c.sublabel;
       if (p.label) {
         this._starText(ctx, this._clipStarText(title, p.label.w - 4, ctx), p.label.x + p.label.w / 2, p.label.y, '#F6ECE0', 11, alpha);
         this._starText(ctx, this._clipStarText(sub, p.label.w - 4, ctx), p.label.x + p.label.w / 2, p.label.y + 16, crimson ? '#F38B7A' : '#B9AA9A', 9, alpha);
@@ -3596,6 +3804,7 @@ class CafeChatView extends obsidian.ItemView {
     this._config = null;
     this._configStatus = null;
     this._offlineManualBtn = null;
+    this._offlineComparisonHint = null;
     this._passageRow = null;
     this._sendBtn = null;
     this._runBar = null;
@@ -3692,7 +3901,8 @@ class CafeChatView extends obsidian.ItemView {
     // this context is applied then, also when it was kept for onOpen. False when not applied.
     if (options.client && options.client !== this.plugin.cafeClient) return false;
     if (!this._input) {
-      this._pendingContext = options;
+      if (Object.keys(options).length) this._pendingContext = options;
+      if (this._offlineComparisonHint) this._offlineComparisonHint.hidden = !this._pendingContext?.sourceComparison;
       return true;
     }
     if (options.threadId && options.threadId !== this._threadId) {
@@ -3714,6 +3924,10 @@ class CafeChatView extends obsidian.ItemView {
       this._input.value = options.prefillText;
       this._input.focus();
     }
+    if (options.appendText) {
+      if (!this._input.value.includes(options.appendText)) this._input.value += (this._input.value.trim() ? '\n\n' : '') + options.appendText;
+      this._input.focus();
+    }
     if (options.passage) {
       this._renderPassage();
       this._input.focus();
@@ -3727,6 +3941,10 @@ class CafeChatView extends obsidian.ItemView {
     const offline = container.createDiv('atlas-chat-offline');
     setAtlasIcon(offline.createDiv({ cls: 'atlas-chat-offline-icon', attr: { 'aria-hidden': 'true' } }), ['unplug', 'plug-zap', 'coffee']);
     offline.createEl('h3', { text: '还没连上猫咖' });
+    this._offlineComparisonHint = offline.createEl('p', {
+      text: '已备好「对照改这篇」的笔记材料与提问草稿，点下方「一键连接猫咖」连上后自动填入输入框，由你发送。', cls: 'atlas-empty-hint'
+    });
+    this._offlineComparisonHint.hidden = !this._pendingContext?.sourceComparison;
     offline.createEl('p', { text: '猫咖（Clowder AI）是猫猫们工作和聊天的地方。连上之后，伴读席、研讨会和对话都会出现在这里。' });
     const lastError = this.plugin.settings.catCafeEnabled && this.plugin.cafeClient?.lastError;
     if (lastError) offline.createEl('p', { text: `连不上 ${this.plugin.settings.catCafeAddress}：${lastError}`, cls: 'atlas-cafe-onboard-error' });
@@ -4238,11 +4456,13 @@ class CafeChatView extends obsidian.ItemView {
 
       const request = citations.length ? citedMessage(passages, citations, content) : passage ? passageMessage(passage, content) : content;
       let fullContent = request;
+      const noteEvidence = [];
       let quotes = Boolean(passage) || citations.length > 0;  // the message carries text the user did not write just now
       if (this._attachNote && !passage) {  // a passage goes alone — never with the whole note, whatever the whole-note toggle was left at
         const file = this.app.workspace.getActiveFile();
         if (file) {
           const noteContent = await this.app.vault.read(file);
+          noteEvidence.push(await captureWholeNoteEvidence(file, noteContent));
           const preview = noteContent.substring(0, 1000);
           fullContent = `[关于笔记「${file.basename}」]\n\n${preview}${noteContent.length > 1000 ? '\n...(truncated)' : ''}\n\n---\n${request}`;
           quotes = true;
@@ -4279,12 +4499,12 @@ class CafeChatView extends obsidian.ItemView {
       // A request with a passage or a quote gets its own identity; once the cafe has stored this message, its id is
       // bound to the request, so a reply answering it (and only such a reply) knows its sources: a 修改稿 can replace
       // the one passage, and a note saved from it records what was quoted.
-      const revisionId = passage || citations.length ? `rq-${sentAt}-${Math.random().toString(36).slice(2, 6)}` : null;
+      const revisionId = passage || citations.length || noteEvidence.length ? `rq-${sentAt}-${Math.random().toString(36).slice(2, 6)}` : null;
       // One key for this message, kept with it if it fails: resent, the cafe takes it once even when the first try did
       // arrive and only its answer was lost.
       const key = crypto.randomUUID();
       try {
-        if (revisionId) await this.plugin.rememberPassageRequest(revisionId, cafe, threadId, passages, citations);
+        if (revisionId) await this.plugin.rememberPassageRequest(revisionId, cafe, threadId, passages, citations, noteEvidence);
         // the connection changed while the note was being read: never send to whatever is connected now
         if (this.plugin.cafeClient !== client) throw new Error('发送前猫咖连接已切换');
         const { resp } = await client.postMessage({ threadId, content: fullContent, key, ...(quotes ? { words } : {}), quotesCafe: citations.length > 0 });
@@ -5634,11 +5854,13 @@ class SeminarModal extends obsidian.Modal {
     content += `**议题**：${topic}\n`;
     content += `**参会猫猫**：${catNames.join('、')}\n\n`;
 
+    const noteEvidence = [];
     const passages = this._attachPassage ? this._passages : [];
     const passage = passages[0] || null;
     const cited = this._attachCitations ? this._citations : [];
     if (this._attachNote && this._targetFile && !passage) {
       const noteContent = await this.app.vault.read(this._targetFile);
+      noteEvidence.push(await captureWholeNoteEvidence(this._targetFile, noteContent));
       const preview = noteContent.substring(0, 1500);
       content += `---\n参考笔记「${this._targetFile.basename}」：\n\n${preview}${noteContent.length > 1500 ? '\n...(全文 ' + noteContent.length + ' 字)' : ''}\n\n---\n\n`;
     }
@@ -5677,12 +5899,12 @@ class SeminarModal extends obsidian.Modal {
     }
     const threadId = opensNew ? this._opening.thread.id : this._threadSelect.value;
     // One key per seminar message from this dialog: started again after a failure, the same message lands once.
-    if (this._sent?.content !== content || this._sent.threadId !== threadId) this._sent = { content, threadId, key: crypto.randomUUID() };
+    if (this._sent?.content !== content || this._sent.threadId !== threadId) this._sent = { content, threadId, key: crypto.randomUUID(), noteEvidence };
     const quotes = Boolean(passage) || Boolean(this._attachNote && this._targetFile) || cited.length > 0;
     const words = `${topic}\n\n${mentions.join('\n')}`;  // the user's topic and the cats picked; never the quoted note
-    const revisionId = passage || cited.length ? `rq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` : null;
+    const revisionId = passage || cited.length || noteEvidence.length ? `rq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` : null;
     if (revisionId) {  // a 修改稿 answering this seminar message, from any of its cats, can then replace this passage
-      await this.plugin.rememberPassageRequest(revisionId, client.baseUrl, threadId, passages, cited);
+      await this.plugin.rememberPassageRequest(revisionId, client.baseUrl, threadId, passages, cited, this._sent.noteEvidence);
       if (!current()) return this._void();
     }
 
@@ -6056,7 +6278,54 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_CAFE_CHAT)) leaf.view?._renderPassage?.();
   }
 
+  async reviewLocalSelection(evidence) {
+    const review = await readLocalEvidence(this.app, evidence);
+    if (!review.file) throw Error('源笔记已不可读');
+    const editor = this._editorFor(review.file), text = editor?.getSelection();
+    if (!text) throw Error('请先在源笔记选中新内容');
+    const content = await this.app.vault.read(review.file);
+    const from = editor.getCursor('from'), to = editor.getCursor('to');
+    if (content.slice(offsetOfPos(content, from), offsetOfPos(content, to)) !== text) throw Error('请先保存源笔记，再采用选段');
+    return { ...review, state: 'unverified', scope: 'excerpt', sourceVersion: 'file-sha256:' + await localSHA256(content),
+      passage: { path: review.file.path, basename: review.file.basename, text, from, to } };
+  }
+
+  async prepareSourceComparison(owner, evidence, review) {
+    const current = await this.app.vault.read(review.file);
+    if ('file-sha256:' + await localSHA256(current) !== review.sourceVersion) throw Error('源笔记又有改动，请重新查看参考来源');
+    const text = await this.app.vault.read(owner);
+    const note = { path: owner.path, basename: owner.basename, text, from: { line: 0, ch: 0 }, to: posOfOffset(text, text.length) };
+    const next = [...this.chatPassages];
+    for (const p of [note, review.passage]) if (!next.some(x => samePassage(x, p))) next.push(p);
+    if (next.reduce((n, p) => n + p.text.length, 0) + this.chatCitations.reduce((n, c) => n + c.text.length, 0) > PASSAGE_MAX_CHARS) throw Error('材料过长，请先清理引用篮或改用较短选段');
+    const ownerIndex = next.findIndex(p => samePassage(p, note)) + 1;
+    const sourceIndex = next.findIndex(p => samePassage(p, review.passage)) + 1;
+    await this.setChatPassages(next);
+    await this.openCafeChat({ passage: true, sourceComparison: true, appendText: `请对照 [#${sourceIndex}] 最新源文，复核 [#${ownerIndex}] 这篇笔记：指出受影响的结论，给出可复制的修改稿，并说明哪些结论仍然成立。先供我审阅，不自动改写笔记。` });
+  }
+
   // Domain writes explicitly invalidate the Lens; unrelated settings saves must not redraw its reading state.
+  _refreshLocalEvidenceViews() {
+    this._refreshLensViews();
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_STAR_CHART)) leaf.view?.refreshLocalEvidence?.();
+  }
+
+  async refreshLocalEvidence(owner, index, evidence, review) {
+    if (!review?.file || !review.passage || !review.sourceVersion || review.passage.path !== evidence.ref) throw Error('请先读取并核对当前原句');
+    const source = this.app.vault.getAbstractFileByPath(evidence.ref);
+    if (!source || source.extension !== 'md') throw Error('源笔记已不可读，请重新核对');
+    const content = await this.app.vault.read(source);
+    if ('file-sha256:' + await localSHA256(content) !== review.sourceVersion) throw Error('源笔记在预览后再次改动，请重新读取并核对');
+    if (review.scope === 'file' && review.passage.text !== content) throw Error('请先读取并核对源笔记全文');
+    const next = review.scope === 'file' ? { version: review.sourceVersion } : await captureLocalEvidence(review.passage, content);
+    await this.app.fileManager.processFrontMatter(owner, fm => {
+      if (!Array.isArray(fm.atlas_evidence) || JSON.stringify(fm.atlas_evidence[index]) !== JSON.stringify(evidence)) throw Error('依据记录已变，请重新打开核对');
+      fm.atlas_evidence[index] = { ...fm.atlas_evidence[index], ...next,
+        ...((evidence.label || next.label) ? { label: evidence.label || next.label } : {}), reviewed_at: new Date().toISOString() };
+    });
+    this._refreshLocalEvidenceViews();
+  }
+
   _refreshLensViews() {
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_PROVENANCE_LENS)) leaf.view?.refresh?.();
   }
@@ -6088,13 +6357,20 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
     await this.saveSettings();
   }
 
-  async rememberPassageRequest(id, cafe, threadId, input, cited = []) {
+  async rememberPassageRequest(id, cafe, threadId, input, cited = [], noteEvidence = []) {
     const passages = normalizePassages(input).map(p => ({ ...p, from: { ...p.from }, to: { ...p.to } }));
+    for (const p of passages) {
+      if (!localNotePath(p.path)) continue;
+      const source = this.app.vault?.getAbstractFileByPath(p.path);
+      let content = null;
+      if (source) { try { content = await this.app.vault.read(source); } catch { /* original request text still has its own fingerprint */ } }
+      p.localEvidence = await captureLocalEvidence(p, content);
+    }
     // What the request quoted from the cafe is kept by its coordinates, not its words: enough to say, of a reply to
     // it, where its material came from (see citationsForReply).
     const citations = normalizeCitations(cited).map(c => ({ type: c.type, ref: c.ref, cafe: c.cafe, version: c.version, label: c.label }));
     const p = passages.length === 1 ? passages[0] : null;
-    const request = { id, cafe, threadId, passages, at: Date.now(), messageIds: [], ...(citations.length ? { citations } : {}) };
+    const request = { id, cafe, threadId, passages, ...(noteEvidence.length ? { noteEvidence } : {}), at: Date.now(), messageIds: [], ...(citations.length ? { citations } : {}) };
     if (p) return this.setRevisionTarget({ ...request, path: p.path, original: p.text, from: p.from, to: p.to });
     this.settings.passageRequests = { ...(this.settings.passageRequests || {}), [id]: request };
     this._refreshLensViews();
@@ -6378,8 +6654,17 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
     const profile = SpecParser.resolveCatProfile(catData || msg.catId || '');
     const catName = catData?.nickname || profile?.nickname || catData?.name || msg.catId || 'ClowderCat';
     const activeFile = this.app.workspace.getActiveFile();
-    const sources = passagesUniqueNotes(this.passagesForReply(cafe, msg, threadId));
+    const passages = this.passagesForReply(cafe, msg, threadId);
+    const attached = this._requestsForReply(cafe, msg, threadId).flatMap(t => t.noteEvidence || []);
+    const sources = [...new Map([...passagesUniqueNotes(passages), ...attached.map(e => ({ path: e.ref, basename: e.label || e.ref.split('/').pop().replace(/\.md$/, '') }))].map(p => [p.path, p])).values()];
+    const local = [...attached];
+    for (const p of passages) {
+      if (!localNotePath(p.path)) continue;
+      const evidence = p.localEvidence || await captureLocalEvidence(p);
+      if (!local.some(e => JSON.stringify(e) === JSON.stringify(evidence))) local.push(evidence);
+    }
     const cited = this.citationsForReply(cafe, msg, threadId);
+    const evidence = [...local, ...cited];
     const rawText = (msg.content || '').trim();
     const firstHeadingMatch = rawText.match(/^#+\s*(.+)$/m);
     const shortTitle = firstHeadingMatch
@@ -6410,8 +6695,9 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
       `atlas_source_ref: ${JSON.stringify(threadId || 'cafe-chat')}`,
       ...(cafe ? [`atlas_source_cafe: ${JSON.stringify(cafe)}`] : []),
       // What this request quoted from the cafe: where to read it again and at which version, never the words themselves
-      ...(cited.length ? ['atlas_evidence:', ...cited.flatMap(c => [`  - type: ${c.type}`, `    ref: ${JSON.stringify(c.ref)}`, `    label: ${JSON.stringify(c.label)}`,
-        `    cafe: ${JSON.stringify(c.cafe)}`, `    version: ${JSON.stringify(c.version)}`, `    cited_at: "${now}"`])] : []),
+      ...(evidence.length ? ['atlas_evidence:', ...evidence.flatMap(c => [`  - type: ${c.type}`, `    ref: ${JSON.stringify(c.ref)}`, `    label: ${JSON.stringify(c.label)}`,
+        ...(c.cafe ? [`    cafe: ${JSON.stringify(c.cafe)}`] : []), `    version: ${JSON.stringify(c.version)}`,
+        ...(c.locator ? [`    locator: ${JSON.stringify(c.locator)}`] : []), `    cited_at: "${now}"`])] : []),
       `related: ${relatedList}`,
       'tags: [agent-memory, cat-seminar]',
       `created: "${now}"`,
@@ -6584,16 +6870,30 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
   async activateLens() {
     const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_PROVENANCE_LENS);
     if (existing.length) {
-      this.app.workspace.revealLeaf(existing[0]);
-      existing[0].view?.updateForActiveFile?.(false);
+      await this.app.workspace.revealLeaf(existing[0]);
+      await existing[0].view.updateForActiveFile(false);
       return;
     }
-
     const leaf = this.app.workspace.getRightLeaf(false);
     if (leaf) {
       await leaf.setViewState({ type: VIEW_TYPE_PROVENANCE_LENS, active: true });
-      this.app.workspace.revealLeaf(leaf);
+      await this.app.workspace.revealLeaf(leaf);
     }
+  }
+
+  async openReference(owner, ref = null, evidenceIndex = null) {
+    const leaves = this.app.workspace.getLeavesOfType('markdown');
+    const leaf = leaves.find(l => l.view.file?.path === owner.path) || this.app.workspace.getLeaf('tab');
+    await leaf.openFile(owner);
+    this.app.workspace.setActiveLeaf(leaf, { focus: true });
+    await this.app.workspace.revealLeaf(leaf);
+    await this.activateLens();
+    const view = this.app.workspace.getLeavesOfType(VIEW_TYPE_PROVENANCE_LENS)[0]?.view;
+    if (!view) return;
+    await view.updateForActiveFile();
+    const section = view.containerEl.querySelector('.atlas-lens-local-evidence');
+    const row = [...(section?.querySelectorAll('[data-ref]') || [])].find(r => r.dataset.ref === ref && (evidenceIndex == null || r.dataset.index === String(evidenceIndex)));
+    (row || section)?.scrollIntoView({ block: 'center' });
   }
 
   async openStarChart({ focusPath = null } = {}) {

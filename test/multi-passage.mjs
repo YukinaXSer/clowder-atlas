@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 const notices = [];
 const host = { Plugin: class {}, ItemView: class {}, PluginSettingTab: class {}, Modal: class {}, Notice: class { constructor(s) { notices.push(s); } }, requestUrl: async () => ({}) };
-const box = { module: { exports: {} }, require: () => host, console, URL, Set, Map, setTimeout, clearTimeout, setInterval() {}, clearInterval() {} };
+const box = { module: { exports: {} }, require: () => host, console, URL, Set, Map, crypto, TextEncoder, setTimeout, clearTimeout, setInterval() {}, clearInterval() {} };
 vm.runInNewContext(fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8') + '\nmodule.exports.helpers={passageMessage,passageShown,threadTitle};', box);
 const Plugin = box.module.exports, h = Plugin.helpers;
 const p = (path, text, line=0) => ({ path, basename: path.split('/').pop().replace(/\.md$/, ''), text, from: { line, ch: 0 }, to: { line, ch: text.length } });

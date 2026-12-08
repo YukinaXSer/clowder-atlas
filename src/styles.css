@@ -46,6 +46,7 @@ body.theme-light {
   /* Native neutral surfaces; one restrained accent for active states and the quote rule. */
   --atlas-bg-panel: var(--background-secondary, #F6F6F7);
   --atlas-presence: #22C55E;
+  --atlas-source-changed: #C94A38;
   --atlas-surface: var(--background-primary, #FFFFFF);
   --atlas-bg-card: #FFFFFF;
   --atlas-bg-card-hover: #FAFAFB;
@@ -132,6 +133,7 @@ body.theme-dark {
 
 .atlas-topbar-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   padding: 2px;
@@ -139,6 +141,48 @@ body.theme-dark {
   background: var(--atlas-bg-subtle);
   border: 1px solid var(--atlas-border-card);
 }
+
+:root { --atlas-source-changed: #E86A58; }
+
+/* Local references share the Lens typography, quote rule and restrained actions. */
+.atlas-lens-v2 .atlas-reference[data-state="ok"] { padding: 8px 11px; }
+.atlas-lens-v2 .atlas-reference[data-state="updated"],
+.atlas-lens-v2 .atlas-reference[data-state="gone"] { padding: 11px 12px; border-left: 2px solid var(--atlas-source-changed); }
+.atlas-lens-v2 .atlas-reference-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.atlas-lens-v2 button.atlas-reference-title {
+  display: inline-flex; align-items: center; justify-content: flex-start; gap: 5px; flex: 1 1 0; min-width: 0; height: auto; padding: 0;
+  border: 0; background: transparent; box-shadow: none; font-size: 13px; font-weight: 600;
+  color: var(--atlas-text-title); text-align: left; white-space: normal; overflow-wrap: anywhere;
+}
+.atlas-lens-v2 button.atlas-reference-title:hover:not(:disabled) { color: var(--atlas-accent-primary); background: transparent; }
+.atlas-lens-v2 .atlas-reference-head .atlas-lens-cite-state { margin: 0; flex-shrink: 0; white-space: nowrap; }
+.atlas-lens-v2 .atlas-reference-head .atlas-lens-cite-state[data-state="updated"],
+.atlas-lens-v2 .atlas-reference-head .atlas-lens-cite-state[data-state="gone"] {
+  padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  color: var(--atlas-source-changed); background: color-mix(in srgb, var(--atlas-source-changed) 11%, transparent);
+}
+.atlas-lens-v2 .atlas-reference .atlas-empty-hint { margin: 5px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--atlas-text-sub); }
+.atlas-lens-v2 .atlas-reference .atlas-reference-offline-hint { margin: 7px 0 0; font-size: 11px; line-height: 1.45; }
+.atlas-lens-v2 .atlas-reference-text {
+  margin: 8px 0 0; padding: 8px 10px; border: 0; border-left: 2px solid color-mix(in srgb, var(--atlas-source-changed) 55%, transparent);
+  border-radius: 0 5px 5px 0; background: var(--atlas-bg-subtle); color: var(--atlas-text-body);
+  font-family: var(--font-text); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 16em; overflow-y: auto;
+}
+.atlas-lens-v2 .atlas-reference-full summary { margin: 8px 0 0; font-size: 11.5px; font-weight: 500; color: var(--atlas-accent-primary); cursor: pointer; }
+.atlas-lens-v2 .atlas-reference-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.atlas-lens-v2 .atlas-reference-actions button {
+  height: 26px; padding: 0 11px; font-size: 11.5px; font-weight: 500; border-radius: 6px; box-shadow: none;
+}
+.atlas-lens-v2 button.atlas-reference-primary {
+  border: 1px solid color-mix(in srgb, var(--atlas-accent-primary) 42%, transparent);
+  background: color-mix(in srgb, var(--atlas-accent-primary) 13%, transparent); color: var(--atlas-accent-primary);
+}
+.atlas-lens-v2 button.atlas-reference-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--atlas-accent-primary) 20%, transparent); }
+.atlas-lens-v2 button.atlas-reference-secondary { border: 1px solid var(--atlas-border-card); background: transparent; color: var(--atlas-text-sub); }
+.atlas-lens-v2 button.atlas-reference-secondary:hover:not(:disabled) { color: var(--atlas-text-title); background: var(--atlas-bg-card-hover); }
+.atlas-lens-v2 .atlas-reference-actions button:disabled { opacity: .45; cursor: default; }
+.atlas-lens-v2 .atlas-reference button:focus-visible { outline: 2px solid var(--atlas-accent-primary); outline-offset: 3px; }
 
 .atlas-topbar button.atlas-icon-btn {
   display: inline-flex;
@@ -2726,3 +2770,9 @@ button.atlas-chat-stop-pill:disabled {
 }
 
 .atlas-star-chart-container .atlas-star-cat-bar button:focus-visible { outline: 2px solid #E6BC7A; outline-offset: 2px; }
+/* Local references and reverse reminders share the existing changed-source colour. */
+.atlas-lens-local-evidence .atlas-lens-cite-state[data-state="updated"],
+.atlas-lens-local-evidence .atlas-lens-cite-state[data-state="gone"],
+.atlas-lens-derived [data-state="updated"],
+.atlas-lens-derived [data-state="gone"] { color: var(--atlas-source-changed); }
+.atlas-lens-local-evidence .atlas-lens-cite { overflow-wrap: anywhere; }

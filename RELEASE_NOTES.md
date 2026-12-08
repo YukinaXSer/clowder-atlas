@@ -1,3 +1,16 @@
+# 0.0.12 — local reference changes (local trial candidate)
+
+- Reference checking is a quiet section at the bottom of the Lens. Unchanged references occupy one line; changed ones show current material inline, with no standalone catalog or normal review modal.
+- Source edits mark affected notes under **由此篇提炼**. Open a derived note to compare its current sources or stage a comparison draft with **对照改这篇**. Existing basket items and draft text are preserved; only the user sends the message.
+- The comparison button stays visible while disconnected, with inline guidance. It prepares materials locally and opens the connection page; connecting brings the draft into the composer without sending it.
+- Reference cards now match the Lens: text-link titles, aligned status badges, compact source previews and distinct comparison/confirmation actions, with connection guidance below the actions in both themes.
+- Returning to a derived note explicitly activates its document so the Lens follows the visible note, including after reselecting a source passage.
+- Saving replies to selected-passage, attached-note chat and per-note seminar requests automatically records their source versions. Whole-note contexts use full-file fingerprints without changing the existing sent-preview limits or becoming paragraph replacement targets.
+- **仍有效** confirms the displayed current source while leaving the conclusion unchanged. Whole-file sources require expansion of all raw content first. Concurrent source or evidence edits reject stale approval; broken positions require explicit reselection and missing sources cannot be confirmed.
+- Local star portals retain changed-source filaments and open the corresponding Lens reference. All local checks work offline; no external dependency, source-note rewrite, automatic send or Cafe index refresh is introduced.
+
+This is a local trial candidate. Independent review and a new operator trial are required before publication.
+
 # 0.0.11 — Marauder star chart
 
 - Single-click a star to clear the field and unfold a dual-ring astrolabe, with flowing source filaments, outer shared-memory peers and coauthor ribbons. Source diamonds preview originals; double-click opens the note. Blank space or Escape clears the selection; Lens focus selects and centers the note.

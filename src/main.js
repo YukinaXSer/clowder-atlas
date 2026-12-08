@@ -448,6 +448,9 @@ function cafeEvidence(note) {
 
 // Local source versions describe an evidence edge, independently of any Cafe document index.
 const LOCAL_EVIDENCE_STATES = { checking: '核对中', ok: '原句未变', updated: '原文已变 · 点此核对', gone: '已不可读', unverified: '未记录可比版本', unknown: '暂时无法核对' };
+function localEvidenceStateLabel(review) {
+  return review?.scope === 'file' && review.state === 'ok' ? '全文未变' : LOCAL_EVIDENCE_STATES[review?.state || 'checking'];
+}
 function localNotePath(ref) {
   return typeof ref === 'string' && /\.md$/i.test(ref) && !/^[\/\\]|[:\x00-\x1f\\]/.test(ref)
     && ref.split('/').every(part => part && part !== '.' && part !== '..') ? ref : null;
@@ -511,13 +514,15 @@ async function readLocalEvidence(app, e) {
     const sourceVersion = 'file-sha256:' + await localSHA256(content);
     const savedVersion = typeof e.version === 'string' ? e.version : '';
     const known = /^(file|excerpt)-sha256:[0-9a-f]{64}$/.test(savedVersion);
+    const scope = savedVersion.startsWith('file-') ? 'file' : 'excerpt';
     // An excerpt without a locator cannot be replaced with the first paragraph of an unrelated section.
-    const passage = savedVersion.startsWith('excerpt-') && !e.locator ? null : localEvidencePassage(file, content, e.locator);
-    const version = savedVersion.startsWith('file-') ? sourceVersion : passage ? 'excerpt-sha256:' + await localSHA256(passage.text) : null;
+    const passage = scope === 'file' ? { path: file.path, basename: file.basename, text: content, from: { line: 0, ch: 0 }, to: posOfOffset(content, content.length) }
+      : savedVersion.startsWith('excerpt-') && !e.locator ? null : localEvidencePassage(file, content, e.locator);
+    const version = scope === 'file' ? sourceVersion : passage ? 'excerpt-sha256:' + await localSHA256(passage.text) : null;
     const state = !known ? 'unverified' : version === e.version ? 'ok' : 'updated';
     const detail = state === 'updated' ? '源笔记在记录之后已改动，旧依据已暂扣；结晶结论尚未复核'
       : state === 'unverified' ? '旧笔记缺少可比指纹，不能判断是否改动；核对后可记录当前原句' : '';
-    return { state, detail, file, passage, sourceVersion, version };
+    return { state, detail, file, passage, sourceVersion, version, scope };
   } catch { return { state: 'gone', detail: '无法读取本地源笔记' }; }
 }
 
@@ -536,7 +541,7 @@ class LocalEvidenceModal extends obsidian.Modal {
     const review = await readLocalEvidence(this.app, this.evidence);
     if (this._closed || generation !== this._readGeneration) return;
     status.dataset.state = review.state;
-    status.setText(LOCAL_EVIDENCE_STATES[review.state] + (review.detail ? '。' + review.detail : ''));
+    status.setText(localEvidenceStateLabel(review) + (review.detail ? '。' + review.detail : ''));
     const button = (text, run) => {
       const b = root.createEl('button', { text });
       b.addEventListener('click', async () => {
@@ -546,9 +551,11 @@ class LocalEvidenceModal extends obsidian.Modal {
       }); return b;
     };
     if (!review.file) { button('重新读取', () => this.render()); return; }
-    root.createEl('p', { text: review.state === 'ok' ? '已核对的原句' : '当前定位到的原句 · 尚未复核', cls: 'atlas-local-review-label' });
+    const label = root.createEl('p', { text: review.scope === 'file'
+      ? review.state === 'ok' ? '已核对的源笔记全文' : '当前源笔记全文 · 尚未复核'
+      : review.state === 'ok' ? '已核对的原句' : '当前定位到的原句 · 尚未复核', cls: 'atlas-local-review-label' });
     const preview = root.createEl('pre', { cls: 'atlas-local-review-quote' });
-    preview.setText(review.passage?.text || '原定位已失效。打开源笔记，选中要保留的原句，再回到这里核对。');
+    preview.setText(review.passage ? review.passage.text : '原定位已失效。打开源笔记，选中要保留的原句，再回到这里核对。');
     button('在源笔记打开', async () => {
       if (review.passage) await this.plugin.jumpToPassage(review.passage);
       else await this.app.workspace.openLinkText(review.file.path, this.owner.path);
@@ -562,15 +569,19 @@ class LocalEvidenceModal extends obsidian.Modal {
       const selected = { path: review.file.path, basename: review.file.basename, text, from: editor.getCursor('from'), to: editor.getCursor('to') };
       const fresh = await this.app.vault.read(review.file);
       if (fresh.slice(offsetOfPos(fresh, selected.from), offsetOfPos(fresh, selected.to)) !== text) throw Error('请先保存源笔记，再重新读取选段');
-      review.passage = selected; review.sourceVersion = 'file-sha256:' + await localSHA256(fresh);
-      preview.setText(text); confirm.disabled = false;
+      review.passage = selected; review.sourceVersion = 'file-sha256:' + await localSHA256(fresh); review.scope = 'excerpt';
+      label.setText('当前选段 · 尚未复核'); status.setText('当前选段待复核'); status.dataset.state = 'unverified';
+      guidance.setText('已切换为选段依据。确认后只记录显示的这段原句；请同时检查结晶结论是否仍成立。');
+      preview.setText(text); confirm.setText('确认原句并刷新依据'); confirm.hidden = false; confirm.disabled = false;
     });
-    root.createEl('p', { text: '确认这段原句仍是本条依据后，更新其版本记录。此操作不会改写结晶结论；请同时检查结论是否仍成立。', cls: 'atlas-empty-hint' });
-    const confirm = button('确认原句并刷新依据', async () => {
+    const guidance = root.createEl('p', { text: review.state === 'ok' ? '当前依据已核对且未变，可直接打开源文。'
+      : `确认${review.scope === 'file' ? '源笔记全文（含属性和所有段落）' : '这段原句'}仍是本条依据后，更新其版本记录。此操作不会改写结晶结论；请同时检查结论是否仍成立。`, cls: 'atlas-empty-hint' });
+    const confirm = button(review.scope === 'file' ? '确认全文并刷新依据' : '确认原句并刷新依据', async () => {
       await this.plugin.refreshLocalEvidence(this.owner, this.index, this.evidence, review);
       this.close(); new obsidian.Notice('依据已更新，请确认结晶结论是否仍成立');
     });
-    confirm.disabled = !review.passage;
+    confirm.hidden = review.state === 'ok';
+    confirm.disabled = !review.passage || review.state === 'ok';
   }
 }
 
@@ -1617,6 +1628,7 @@ class ProvenanceLensView extends obsidian.ItemView {
     this.registerEvent(this.app.metadataCache.on('changed', file => this._scheduleMetadataRefresh(file)));
     this.registerEvent(this.app.metadataCache.on('resolved', () => this._scheduleMetadataRefresh()));
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+      this._dirtyPaths.add(oldPath);
       if (file === this.currentFile || oldPath === this.currentFile?.path) this.refresh();
       else this._scheduleMetadataRefresh(file);
     }));
@@ -1696,6 +1708,7 @@ class ProvenanceLensView extends obsidian.ItemView {
       review.createEl('p', { text: note.atlas_authors.length ? `由 ${note.atlas_authors.join('、')} 提炼；先核对下方${check}，再确认保留。` : `先核对${check}与内容，再确认保留。` });
       this._button(review, '确认点亮结晶', () => this._quickUpdateStatus(file, 'crystallized'), 'mod-cta');
     }
+    this._renderLocalEvidence(root, file, note, generation);
     const material = root.createDiv('atlas-lens-materials');
     const trayCount = this.plugin.chatPassages.length, citedCount = this.plugin.chatCitations.length;
     material.createEl('span', { text: citedCount ? `引用篮 · ${trayCount ? `${trayCount} 段选段、` : ''}${citedCount} 条猫咖引用待讨论`
@@ -1705,7 +1718,6 @@ class ProvenanceLensView extends obsidian.ItemView {
     networkEl.createEl('p', { text: '正在读取笔记脉络…', cls: 'atlas-empty-hint' });
     const discussions = root.createDiv('atlas-lens-discussions');
     this._renderThreads(discussions, file, note);
-    this._renderLocalEvidence(discussions, file, note, generation);
     this._renderCitations(discussions, file, note, generation);
     try {
       const network = await lensNetwork(this.app, file);
@@ -1775,6 +1787,16 @@ class ProvenanceLensView extends obsidian.ItemView {
     if (!entry.file) { card.createEl('p', { text: '源笔记尚未创建', cls: 'atlas-empty-hint' }); return; }
     if (entry.file.extension !== 'md') { card.createEl('p', { text: '附件 · 可打开查看，不摘取原句。', cls: 'atlas-empty-hint' }); return; }
     try {
+      const local = localNoteEvidence(this.currentNote).filter(({ evidence }) => evidence.ref === entry.path);
+      for (const { evidence } of local) {
+        const standing = await readLocalEvidence(this.app, evidence);
+        if (generation !== this._generation) return;
+        if (standing.state !== 'ok') {
+          const warning = card.createEl('p', { text: `${localEvidenceStateLabel(standing)}：本地依据待核对，请在上方「本地依据」核对原句。`, cls: 'atlas-lens-cite-state' });
+          warning.dataset.state = standing.state;
+          return;
+        }
+      }
       const content = await this.app.vault.cachedRead(entry.file);
       if (generation !== this._generation) return;
       entry.passage = inbound && entry.line == null ? null : lensExcerpt(entry.file, content, inbound ? entry.line : null);
@@ -1837,9 +1859,9 @@ class ProvenanceLensView extends obsidian.ItemView {
       if (generation !== this._generation) return;
       const standing = await readLocalEvidence(this.app, evidence);
       if (generation !== this._generation || !state.isConnected) return;
-      state.setText(LOCAL_EVIDENCE_STATES[standing.state]); state.dataset.state = standing.state;
+      state.setText(localEvidenceStateLabel(standing)); state.dataset.state = standing.state;
       // A changed sentence is review material, never presented here as a verified old citation.
-      preview.setText(standing.state === 'ok' ? standing.passage?.text || '打开源笔记查看全文' : standing.detail);
+      preview.setText(standing.state === 'ok' ? standing.scope === 'file' ? '源笔记全文未变，打开核对窗口查看全文' : standing.passage?.text || '打开源笔记查看全文' : standing.detail);
     }
   }
 
@@ -3653,7 +3675,7 @@ class StarChartView extends obsidian.ItemView {
       ctx.fillStyle = this._hexToRGBA(color, alpha); ctx.strokeStyle = '#FFF6E3'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(p.x, p.y - 8); ctx.lineTo(p.x + 8, p.y); ctx.lineTo(p.x, p.y + 8); ctx.lineTo(p.x - 8, p.y); ctx.closePath(); ctx.fill(); ctx.stroke();
       const title = starPassageTitle(c, this.plugin.cafeClient);
-      const sub = c.localEvidence ? LOCAL_EVIDENCE_STATES[state || 'checking'] : crimson ? state === 'gone' ? '已不可读' : '原文已更新 · 点此核对' : !c.actionable ? '只读出处' : c.sublabel;
+      const sub = c.localEvidence ? localEvidenceStateLabel(this._citationStates.get(c.id)) : crimson ? state === 'gone' ? '已不可读' : '原文已更新 · 点此核对' : !c.actionable ? '只读出处' : c.sublabel;
       if (p.label) {
         this._starText(ctx, this._clipStarText(title, p.label.w - 4, ctx), p.label.x + p.label.w / 2, p.label.y, '#F6ECE0', 11, alpha);
         this._starText(ctx, this._clipStarText(sub, p.label.w - 4, ctx), p.label.x + p.label.w / 2, p.label.y + 16, crimson ? '#F38B7A' : '#B9AA9A', 9, alpha);
@@ -6258,11 +6280,12 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
     if (!source || source.extension !== 'md') throw Error('源笔记已不可读，请重新核对');
     const content = await this.app.vault.read(source);
     if ('file-sha256:' + await localSHA256(content) !== review.sourceVersion) throw Error('源笔记在预览后再次改动，请重新读取并核对');
-    const next = await captureLocalEvidence(review.passage, content);
-    if (typeof evidence.version === 'string' && evidence.version.startsWith('file-sha256:')) next.version = review.sourceVersion;
+    if (review.scope === 'file' && review.passage.text !== content) throw Error('请先读取并核对源笔记全文');
+    const next = review.scope === 'file' ? { version: review.sourceVersion } : await captureLocalEvidence(review.passage, content);
     await this.app.fileManager.processFrontMatter(owner, fm => {
       if (!Array.isArray(fm.atlas_evidence) || JSON.stringify(fm.atlas_evidence[index]) !== JSON.stringify(evidence)) throw Error('依据记录已变，请重新打开核对');
-      fm.atlas_evidence[index] = { ...fm.atlas_evidence[index], ...next, label: evidence.label || next.label, reviewed_at: new Date().toISOString() };
+      fm.atlas_evidence[index] = { ...fm.atlas_evidence[index], ...next,
+        ...((evidence.label || next.label) ? { label: evidence.label || next.label } : {}), reviewed_at: new Date().toISOString() };
     });
     this._refreshLocalEvidenceViews();
   }

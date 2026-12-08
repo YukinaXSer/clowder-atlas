@@ -64,7 +64,30 @@ await test('refreshing whole-file evidence preserves its declared verification s
  const e={type:'note',ref:file.path,label:'Custom source label',version:'file-sha256:'+hash(source)},review=await t.readLocalEvidence(app,e),fm={atlas_evidence:[e]};
  const p=new Plugin();p.app={...app,fileManager:{processFrontMatter:async(_,fn)=>fn(fm)}};p._refreshLocalEvidenceViews=()=>{};
  await p.refreshLocalEvidence({path:'derived.md'},0,e,review);assert.equal(fm.atlas_evidence[0].version,e.version);assert.equal(fm.atlas_evidence[0].label,e.label);
+ assert.equal(fm.atlas_evidence[0].locator,undefined,'whole-file confirmation must not inject a first-paragraph locator');
  content=source+'\nAn unrelated change';assert.equal((await t.readLocalEvidence(app,fm.atlas_evidence[0])).state,'updated');
+});
+await test('whole-file review displays and signs every byte, including changed frontmatter and later paragraphs',async()=>{
+ const before='---\napproved: friday\n---\n# Approval\n\n第一段背景未变。\n\n周五发版\n';
+ const e={type:'note',ref:file.path,version:'file-sha256:'+hash(before)};
+ content=before.replace('approved: friday','approved: cancelled').replace('周五发版','取消发版');
+ const review=await t.readLocalEvidence(app,e);assert.equal(review.state,'updated');assert.equal(review.scope,'file');assert.equal(review.passage.text,content);
+ const fm={atlas_evidence:[e]},p=new Plugin();p.app={...app,fileManager:{processFrontMatter:async(_,fn)=>fn(fm)}};p._refreshLocalEvidenceViews=()=>{};
+ await p.refreshLocalEvidence({path:'derived.md'},0,e,review);assert.equal(fm.atlas_evidence[0].version,'file-sha256:'+hash(review.passage.text));assert.equal(fm.atlas_evidence[0].locator,undefined);
+});
+await test('a metadata-only, heading-only, code-only or empty source remains reviewable in whole-file scope',async()=>{
+ for(const text of ['---\napproved: cancelled\n---\n','# Heading\n','```text\ncode\n```\n','']){
+  content=text;const e={type:'note',ref:file.path,version:'file-sha256:'+hash('old')},review=await t.readLocalEvidence(app,e);
+  assert(review.passage);assert.equal(review.passage.text,text);
+  const fm={atlas_evidence:[e]},p=new Plugin();p.app={...app,fileManager:{processFrontMatter:async(_,fn)=>fn(fm)}};p._refreshLocalEvidenceViews=()=>{};
+  await p.refreshLocalEvidence({path:'derived.md'},0,e,review);assert.equal(fm.atlas_evidence[0].version,'file-sha256:'+hash(text));assert.equal(fm.atlas_evidence[0].locator,undefined);
+ }
+});
+await test('an explicit source reselection switches a full-file review to the displayed excerpt only',async()=>{
+ const e={type:'note',ref:file.path,version:'file-sha256:'+hash(source)},review=await t.readLocalEvidence(app,e);
+ review.passage={...passage};review.scope='excerpt';
+ const fm={atlas_evidence:[e]},p=new Plugin();p.app={...app,fileManager:{processFrontMatter:async(_,fn)=>fn(fm)}};p._refreshLocalEvidenceViews=()=>{};
+ await p.refreshLocalEvidence({path:'derived.md'},0,e,review);assert.equal(fm.atlas_evidence[0].version,'excerpt-sha256:'+hash(passage.text));assert(fm.atlas_evidence[0].locator);
 });
 await test('editing source after preview blocks refresh without a write',async()=>{
  const e=await t.captureLocalEvidence(passage,source),review=await t.readLocalEvidence(app,e);content=source.replace('周五','周二');const before=writes;

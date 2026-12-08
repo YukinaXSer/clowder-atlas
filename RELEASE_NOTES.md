@@ -1,3 +1,12 @@
+# 0.0.12 — local source-note evidence (local trial candidate)
+
+- Pending notes keep the actually cited local passages as `atlas_evidence` entries, with vault-relative paths, exact UTF-8 SHA-256 fingerprints and passage locators. Multiple excerpts from one file remain distinct.
+- The Lens and selected star check local sources without a Cafe connection. Saved source changes invalidate the displayed evidence automatically; missing files are unavailable and old notes without comparable versions remain unverified. Only source portals/filaments carry the local warning.
+- Review shows current text separately from verified evidence. Explicit confirmation updates one evidence entry and its review time, leaving the conclusion and other metadata unchanged. Source edits after preview and concurrent evidence edits block stale confirmations.
+- Added a synthetic Friday-to-Monday release example and a three-step guide. Existing settings, local appearance snippets and notes are not migrated. No dependency, service or Cafe index API is added.
+
+This candidate is for independent review and local trial first. It is not authorized for merge, tagging or GitHub publication until the operator has tried and approved it.
+
 # 0.0.11 — Marauder star chart
 
 - Single-click a star to clear the field and unfold a dual-ring astrolabe, with flowing source filaments, outer shared-memory peers and coauthor ribbons. Source diamonds preview originals; double-click opens the note. Blank space or Escape clears the selection; Lens focus selects and centers the note.

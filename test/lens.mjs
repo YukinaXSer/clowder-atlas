@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 const host = { Plugin: class {}, ItemView: class {}, PluginSettingTab: class {}, Modal: class {}, Notice: class {} };
 let banners = 0;
-const box = { module: { exports: {} }, require: () => host, console, URL, Set, Map, setTimeout, clearTimeout,
+const box = { module: { exports: {} }, require: () => host, console, URL, crypto, TextEncoder, Set, Map, setTimeout, clearTimeout,
   createDiv: () => ({ createEl() {}, addEventListener() {} }) };
 const source = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 vm.runInNewContext(source + '\nmodule.exports.lens={ excerpt:typeof lensExcerpt==="function"?lensExcerpt:null, network:typeof lensNetwork==="function"?lensNetwork:null, threads:typeof lensThreads==="function"?lensThreads:null, preview:formatLensSnippetPreview };', box);

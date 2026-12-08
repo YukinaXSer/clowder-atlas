@@ -7,7 +7,7 @@ const pluginDir = process.argv[2] || path.resolve(here, '..');
 const src = fs.readFileSync(path.join(pluginDir, 'main.js'), 'utf8');
 const notices = [];
 const host = { Plugin: class {}, ItemView: class {}, PluginSettingTab: class {}, Modal: class {}, Notice: class { constructor(s) { notices.push(s); } }, requestUrl: async () => ({}) };
-const box = { module: { exports: {} }, require: (n) => { if (n === 'obsidian') return host; throw Error(n); }, console: { ...console, log() {}, warn() {} }, URL, Set, Map, setTimeout, clearTimeout, setInterval() {}, clearInterval() {}, crypto };
+const box = { module: { exports: {} }, require: (n) => { if (n === 'obsidian') return host; throw Error(n); }, console: { ...console, log() {}, warn() {} }, URL, TextEncoder, Set, Map, setTimeout, clearTimeout, setInterval() {}, clearInterval() {}, crypto };
 vm.runInNewContext(src + '\nmodule.exports.t={normalizeCitations,sameCitation,citationCoordinates,cafeEvidence,citedParagraph,groupSameHits,messageCitation,matterCitation,citedMessage,citedShown,extractRevision,markdownLiteral,DEFAULT_SETTINGS,CafeMemoryModal};', box);
 const Plugin = box.module.exports, t = Plugin.t; let fail = 0;
 const ok = (name, cond, detail = '') => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${!cond && detail ? '  — ' + detail : ''}`); if (!cond) fail++; };

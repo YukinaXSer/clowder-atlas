@@ -17,6 +17,10 @@ Click a star to clear the surrounding field and unfold an astrolabe: inner sourc
 
 The bottom **活点** toggle reveals a parchment dial with an ink ripple, alternating pawprints and clickable swallowtail contributor ribbons. Trails follow note-modification order. Ribbons and cat pills filter contributors; source/peer page controls keep all records reachable. Changed sources turn their whole filament crimson. While connected and visible, this explicit mode may show activity in bound conversations; it does not claim that a cat is reading a file. Opening the chart alone sends no requests. See [PRIVACY.md](PRIVACY.md) for the exact network behavior. Available in 0.0.11 after independent review and operator trial approval.
 
+### Local source changes (0.0.12 local trial)
+
+Pending notes now record the exact local passages their request cited. Edit a source and save it: the selected derived note's source filament and portal turn crimson, and its Lens withholds the old evidence. Review the current sentence and explicitly confirm its new version before reopening it. This verifies an evidence edge; it does not rewrite the derived conclusion or refresh a Cafe document index. Everything in this loop works offline. Try the three-step sample in [demo/START-HERE.md](demo/START-HERE.md).
+
 ## What you can do
 
 - **Trace a source.** See note properties at the top of the Lens, read incoming and outgoing link excerpts, and jump back to the original text.

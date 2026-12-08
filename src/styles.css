@@ -141,22 +141,16 @@ body.theme-dark {
   border: 1px solid var(--atlas-border-card);
 }
 
+:root { --atlas-source-changed: #E86A58; }
+
 /* Local evidence lives in the existing reading pane; its actions remain visible without hotkeys. */
-.atlas-evidence-catalog { min-width: 0; padding: 4px 14px 14px; }
-.atlas-evidence-heading, .atlas-evidence-row-top, .atlas-evidence-actions {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
-}
-.atlas-evidence-heading, .atlas-evidence-row-top { justify-content: space-between; }
-.atlas-evidence-heading h3 { margin: 8px 0; }
-.atlas-evidence-catalog .atlas-evidence-search { width: 100%; margin-top: 12px; }
-.atlas-evidence-row { padding: 12px 0; border-bottom: 1px solid var(--background-modifier-border); }
-.atlas-evidence-row > strong { display: block; margin-top: 8px; overflow-wrap: anywhere; }
-.atlas-evidence-row p { margin: 5px 0; overflow-wrap: anywhere; }
-.atlas-evidence-source { color: var(--text-muted); font-size: 12px; }
-.atlas-evidence-preview { font-size: 12px; white-space: pre-wrap; max-height: 10em; overflow-y: auto; }
-.atlas-evidence-actions { margin-top: 10px; }
-.atlas-evidence-catalog button { min-height: 28px; height: auto; white-space: normal; }
-.atlas-local-review button[hidden] { display: none; }
+.atlas-reference-head, .atlas-reference-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.atlas-reference-head { justify-content: space-between; }
+.atlas-reference-title { border: 0; box-shadow: none; background: none; color: var(--text-normal); padding: 0; height: auto; text-align: left; overflow-wrap: anywhere; }
+.atlas-reference-actions button { height: auto; min-height: 28px; white-space: normal; }
+.atlas-reference-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; max-height: 18em; overflow-y: auto; margin: 8px 0; padding: 8px; background: var(--background-secondary); font-family: var(--font-text); font-size: var(--font-ui-small); }
+.atlas-reference-full summary { cursor: pointer; margin: 8px 0; }
+.atlas-reference .atlas-empty-hint { margin: 8px 0; }
 
 .atlas-topbar button.atlas-icon-btn {
   display: inline-flex;
@@ -2744,21 +2738,9 @@ button.atlas-chat-stop-pill:disabled {
 }
 
 .atlas-star-chart-container .atlas-star-cat-bar button:focus-visible { outline: 2px solid #E6BC7A; outline-offset: 2px; }
-/* Local source review uses the same quiet evidence rows as Cafe citations. */
-.atlas-local-review { overflow-wrap: anywhere; }
-.atlas-local-review .atlas-local-review-quote {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 40vh;
-  overflow-y: auto;
-  padding: 12px;
-  border-left: 2px solid var(--interactive-accent);
-  background: var(--background-secondary);
-  font: inherit;
-}
-.atlas-local-review button { margin: 4px 6px 4px 0; white-space: normal; height: auto; min-height: 30px; }
-.atlas-local-review-state[data-state="updated"],
-.atlas-local-review-state[data-state="gone"],
+/* Local references and reverse reminders share the existing changed-source colour. */
 .atlas-lens-local-evidence [data-state="updated"],
-.atlas-lens-local-evidence [data-state="gone"] { color: #E86A58; }
+.atlas-lens-local-evidence [data-state="gone"],
+.atlas-lens-derived [data-state="updated"],
+.atlas-lens-derived [data-state="gone"] { color: var(--atlas-source-changed); }
 .atlas-lens-local-evidence .atlas-lens-cite { overflow-wrap: anywhere; }

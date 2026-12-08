@@ -1,13 +1,12 @@
-# 0.0.12 — local source-note evidence (local trial candidate)
+# 0.0.12 — local reference changes (local trial candidate)
 
-- A visible **依据** toolbar tab and cat-ribbon menu open the vault's local evidence list directly. Review quotes, open sources for editing, and locate the relevant star without hotkeys, English commands or file lookup. The list follows saved source changes and makes no network request or new note.
+- Reference checking is a quiet section at the bottom of the Lens. Unchanged references occupy one line; changed ones show current material inline, with no standalone catalog or normal review modal.
+- Source edits mark affected notes under **由此篇提炼**. Open a derived note to compare its current sources or stage a comparison draft with **对照改这篇**. Existing basket items and draft text are preserved; only the user sends the message.
+- Saving replies to selected-passage, attached-note chat and per-note seminar requests automatically records their source versions. Whole-note contexts use full-file fingerprints without changing the existing sent-preview limits or becoming paragraph replacement targets.
+- **仍有效** confirms the displayed current source while leaving the conclusion unchanged. Whole-file sources require expansion of all raw content first. Concurrent source or evidence edits reject stale approval; broken positions require explicit reselection and missing sources cannot be confirmed.
+- Local star portals retain changed-source filaments and open the corresponding Lens reference. All local checks work offline; no external dependency, source-note rewrite, automatic send or Cafe index refresh is introduced.
 
-- Pending notes keep the actually cited local passages as `atlas_evidence` entries, with vault-relative paths, exact UTF-8 SHA-256 fingerprints and passage locators. Multiple excerpts from one file remain distinct.
-- The Lens and selected star check local sources without a Cafe connection. Saved source changes invalidate the displayed evidence automatically; missing files are unavailable and old notes without comparable versions remain unverified. Only source portals/filaments carry the local warning.
-- Review shows current text separately from verified evidence. Explicit confirmation updates one evidence entry and its review time, leaving the conclusion and other metadata unchanged. Source edits after preview and concurrent evidence edits block stale confirmations.
-- Added a synthetic Friday-to-Monday release example and a three-step guide. Existing settings, local appearance snippets and notes are not migrated. No dependency, service or Cafe index API is added.
-
-This candidate is for independent review and local trial first. It is not authorized for merge, tagging or GitHub publication until the operator has tried and approved it.
+This is a local trial candidate. Independent review and a new operator trial are required before publication.
 
 # 0.0.11 — Marauder star chart
 

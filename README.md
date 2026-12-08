@@ -19,9 +19,11 @@ The bottom **活点** toggle reveals a parchment dial with an ink ripple, altern
 
 ### Local source changes (0.0.12 local trial)
 
-Click **依据** in the Atlas reading/chat toolbar, or **本地依据（查看变动与核对）** in the cat ribbon menu, to see the vault's existing local evidence. Review the current quote, open its source, open the derived note, or locate its star directly from that list. Source saves update the visible list. No hotkey, English command, or prior file lookup is needed; an empty list explains how to record evidence without creating demo notes.
+Local references live at the bottom of the Lens, with no separate toolbar tab or catalog. Saving a discussion reply records the request's selected passages, or a whole-file fingerprint when the current note was attached in chat or a seminar. Whole-file tracking does not expand the existing context preview sent to the Cafe or claim that a cat read every byte.
 
-Pending notes now record the exact local passages their request cited. Edit a source and save it: the selected derived note's source filament and portal turn crimson, and its Lens withholds the old evidence. Review the current sentence and explicitly confirm its new version before reopening it. This verifies an evidence edge; it does not rewrite the derived conclusion or refresh a Cafe document index. Everything in this loop works offline. Try the three-step sample in [demo/START-HERE.md](demo/START-HERE.md).
+After a source changes, its derived notes gain a warning under **由此篇提炼**. Open one to see the current source inline. **对照改这篇** stages the old note and current source in the quote basket and appends a comparison prompt, preserving existing materials and draft text; the user sends it. Offline, open the source instead. **仍有效** records the user's confirmation without rewriting the conclusion; whole-file sources must first be expanded in full. Unchanged references stay on one quiet line. Local star portals lead to the same Lens section.
+
+Missing sources cannot be confirmed. A broken locator requires an explicit source selection, displayed before confirmation. Version checks work offline and neither refresh the Cafe document index nor establish the truth of a conclusion. Try [demo/START-HERE.md](demo/START-HERE.md).
 
 ## What you can do
 

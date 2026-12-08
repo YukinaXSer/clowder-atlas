@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { createHash, webcrypto } from 'node:crypto';
 const host={Plugin:class{},ItemView:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}};
 const box={module:{exports:{}},require:()=>host,console,URL,TextEncoder,crypto:webcrypto,setTimeout,clearTimeout,setInterval,clearInterval};
-const names=['captureLocalEvidence','readLocalEvidence','localNoteEvidence','collectStarPassages','localEvidenceCatalog'];
+const names=['captureLocalEvidence','readLocalEvidence','localNoteEvidence','collectStarPassages'];
 vm.runInNewContext(fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8')+'\nmodule.exports.t={'+names.map(n=>n+':typeof '+n+'==="function"?'+n+':null').join(',')+'};',box);
 const Plugin=box.module.exports,t=Plugin.t;
 const source='# Release approval\n\n周五发版\n';
@@ -15,15 +15,6 @@ const app={vault:{getAbstractFileByPath:p=>p===file.path?file:null,read:async()=
 const hash=s=>createHash('sha256').update(s).digest('hex');
 let passed=0,failed=0;
 async function test(name,fn){try{content=source;await fn();passed++;console.log('PASS '+name);}catch(e){failed++;console.log('FAIL '+name+': '+e.message);}}
-await test('the visible evidence entry finds existing source references without source reads, writes or Cafe',async()=>{
- const owners=[{path:'decisions/Release.md',basename:'Release'},{path:'plain.md',basename:'plain'}];
- const refs=[{type:'paper',ref:'ignore'},{type:'note',ref:'notes/Approval.md',label:'发版批准'},{type:'note',ref:'notes/Approval.md',label:'另一段'}];
- const catalogApp={vault:{getMarkdownFiles:()=>owners},metadataCache:{getFileCache:f=>({frontmatter:f===owners[0]?{atlas_version:'v1',title:'发版依据演示',atlas_evidence:refs}:undefined})}};
- const rows=t.localEvidenceCatalog(catalogApp);assert.equal(rows.length,2);assert.equal(rows[0].owner.path,owners[0].path);
- assert.equal(rows[0].title,'发版依据演示');assert.equal(rows[0].index,1);assert.equal(rows[1].index,2);assert.equal(rows[1].evidence,refs[2]);
- assert.equal(t.localEvidenceCatalog(catalogApp,'发版批准').length,1);assert.equal(t.localEvidenceCatalog(catalogApp,'notes/Approval').length,2);
- assert.equal(t.localEvidenceCatalog(catalogApp,'不存在').length,0);
-});
 await test('pending replies record every actually cited local paragraph, at the request version',async()=>{
  const p=new Plugin();p.settings={atlasDir:'_atlas',revisionTargets:{r:{id:'r',cafe:'http://cafe.invalid',threadId:'t',messageIds:['u'],passages:[passage,{...passage,text:'另一段原话',from:{line:5,ch:0},to:{line:5,ch:5}}]}}};
  let created;p.app={...app,vault:{...app.vault,createFolder:async()=>{},create:async(path,text)=>{created=text;return {path,basename:'pending'};}},workspace:{...app.workspace,getActiveFile:()=>null,getLeaf:()=>({openFile:async()=>{}})}};
@@ -107,5 +98,41 @@ await test('a reordered or concurrently edited evidence entry is never overwritt
  const e=await t.captureLocalEvidence(passage,source),review=await t.readLocalEvidence(app,e);const fm={atlas_evidence:[{...e,label:'changed'}]};
  const p=new Plugin();p.app={...app,fileManager:{processFrontMatter:async(_,fn)=>fn(fm)}};
  await assert.rejects(()=>p.refreshLocalEvidence({path:'derived.md'},0,e,review),/依据记录已变/);assert.equal(fm.atlas_evidence[0].label,'changed');
+});
+await test('whole-note discussion records the attached request version without making it a paragraph replacement target',async()=>{
+ const p=new Plugin();p.settings={atlasDir:'_atlas'};p.app=app;p.saveSettings=async()=>{};p._refreshLensViews=()=>{};
+ const e={type:'note',ref:file.path,label:'Approval',version:'file-sha256:'+hash(source)};
+ await p.rememberPassageRequest('whole','http://cafe.invalid','t',[],[],[e]);
+ await p.bindRevisionMessage('whole','u-whole');
+ const msg={content:'结论',lifecycle:{kind:'response',inputMessageIds:['u-whole']}};
+ assert.equal(p.passagesForReply('http://cafe.invalid',msg,'t').length,0);
+ let created;p.app={...app,vault:{...app.vault,createFolder:async()=>{},create:async(path,text)=>{created=text;return {path,basename:'pending'};}},workspace:{...app.workspace,getActiveFile:()=>null,getLeaf:()=>({openFile:async()=>{}})}};
+ p._generateUUID=()=> 'whole-id';p._localDate=()=> '2026-12-08';p.updateStatusBar=()=>{};
+ content=source.replace('周五','周二');
+ await p.saveMessageAsPendingNote(msg,{nickname:'砚砚'},'t','http://cafe.invalid');
+ assert(created.includes(e.version),'pending note must retain the attached bytes at request time');
+ assert(created.includes('related: [\"[[notes/Approval]]\"]'),'whole-note source must be a related note as well');
+ assert(!p.revisionTargetForReply('http://cafe.invalid',msg,'t').target,'whole-note context must not become a replaceable selected paragraph');
+});
+await test('source comparison stages the owner and displayed current source, preserves existing materials, and sends nothing',async()=>{
+ const p=new Plugin();p.settings={chatPassages:[{...passage,path:'keep.md'}],chatCitations:[]};
+ const owner={path:'derived.md',basename:'Derived',extension:'md'};let opened=null;
+ p.app={...app,vault:{...app.vault,getAbstractFileByPath:path=>path===file.path?file:path===owner.path?owner:null,read:async f=>f===owner?'Old conclusion':content}};
+ p.saveSettings=async()=>{};p._refreshLensViews=()=>{};p._renderChatPassage=()=>{};p.openCafeChat=async opts=>{opened=opts;};
+ const e=await t.captureLocalEvidence(passage,source);content=source.replace('周五','周一');const review=await t.readLocalEvidence(p.app,e);
+ await p.prepareSourceComparison(owner,e,review);
+ assert.equal(p.chatPassages.length,3);assert.equal(p.chatPassages[0].path,'keep.md');
+ assert(p.chatPassages.some(x=>x.path===owner.path&&x.text==='Old conclusion'));
+ assert(p.chatPassages.some(x=>x.path===file.path&&x.text==='周一发版'));
+ assert(opened.appendText.includes('对照'),'the action prepares a draft for human sending');
+});
+await test('a star portal for a second excerpt of the same source scrolls to that exact reference row',async()=>{
+ const p=new Plugin(),owner={path:'derived.md'};let scrolled=-1;
+ const rows=[0,1].map(i=>({dataset:{ref:file.path,index:String(i)},scrollIntoView:()=>{scrolled=i;}}));
+ const section={querySelectorAll:()=>rows,scrollIntoView:()=>{scrolled=9;}};
+ const lens={view:{updateForActiveFile:async()=>{},containerEl:{querySelector:()=>section}}};
+ const leaf={view:{file:owner},openFile:async()=>{}};
+ p.app={workspace:{getLeavesOfType:type=>type==='markdown'?[leaf]:[lens],revealLeaf:async()=>{}}};p.activateLens=async()=>{};
+ await p.openReference(owner,file.path,1);assert.equal(scrolled,1);
 });
 console.log(JSON.stringify({passed,failed}));if(failed)process.exitCode=1;

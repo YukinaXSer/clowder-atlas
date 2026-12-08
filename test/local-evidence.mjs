@@ -143,12 +143,13 @@ await test('an offline comparison shows connection guidance and keeps its contex
  assert.equal(view._input.value,'保留我的草稿\n\n请对照最新源文');
 });
 await test('a star portal for a second excerpt of the same source scrolls to that exact reference row',async()=>{
- const p=new Plugin(),owner={path:'derived.md'};let scrolled=-1;
+ const p=new Plugin(),owner={path:'derived.md'};let scrolled=-1,active=null;
  const rows=[0,1].map(i=>({dataset:{ref:file.path,index:String(i)},scrollIntoView:()=>{scrolled=i;}}));
  const section={querySelectorAll:()=>rows,scrollIntoView:()=>{scrolled=9;}};
  const lens={view:{updateForActiveFile:async()=>{},containerEl:{querySelector:()=>section}}};
  const leaf={view:{file:owner},openFile:async()=>{}};
- p.app={workspace:{getLeavesOfType:type=>type==='markdown'?[leaf]:[lens],revealLeaf:async()=>{}}};p.activateLens=async()=>{};
+ p.app={workspace:{getLeavesOfType:type=>type==='markdown'?[leaf]:[lens],setActiveLeaf:l=>{active=l;},revealLeaf:async()=>{}}};p.activateLens=async()=>{};
  await p.openReference(owner,file.path,1);assert.equal(scrolled,1);
+ assert.equal(active,leaf,'the visible owner must become the active document so the Lens follows it');
 });
 console.log(JSON.stringify({passed,failed}));if(failed)process.exitCode=1;

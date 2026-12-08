@@ -1801,22 +1801,26 @@ class ProvenanceLensView extends obsidian.ItemView {
       const draw = review => {
         if (generation !== this._generation || !row.isConnected) return;
         row.empty();
+        row.dataset.state = review.state;
         const head = row.createDiv('atlas-reference-head');
         const openSource = async () => {
           if (review.passage) await this.plugin.jumpToPassage(review.passage);
           else if (review.file) await this.app.workspace.openLinkText(review.file.path, file.path);
         };
-        const title = this._button(head, evidence.label || evidence.ref, openSource, 'atlas-reference-title');
+        const title = this._button(head, evidence.label || evidence.ref, openSource, 'atlas-reference-title', ['arrow-up-right']);
         title.disabled = !review.file;
         const label = review.state === 'ok' ? '未变' : review.state === 'updated' ? '源文已变' : localEvidenceStateLabel(review);
         head.createEl('span', { text: label, cls: 'atlas-lens-cite-state', attr: { 'data-state': review.state } });
         if (review.state === 'ok') return;
-        row.createEl('p', { text: review.state === 'updated' ? '原参考版本已暂扣，请对照新内容检查这篇笔记。' : review.detail, cls: 'atlas-empty-hint' });
+        row.createEl('p', { text: review.state === 'updated' && review.passage
+          ? review.scope === 'file' ? '原参考版本已暂扣，请展开完整源文后核对。' : '原参考版本已暂扣，下方为当前源文（待核对）。'
+          : review.detail, cls: 'atlas-empty-hint' });
         if (!review.file) return;
         if (!review.passage) {
           row.createEl('p', { text: '原段落无法可靠定位。请在源笔记选中新内容，再回到这里采用。', cls: 'atlas-empty-hint' });
-          this._button(row, '打开源笔记重选', openSource);
-          this._button(row, '采用源笔记选段', async () => draw(await this.plugin.reviewLocalSelection(evidence)));
+          const actions = row.createDiv('atlas-reference-actions');
+          this._button(actions, '打开源笔记重选', openSource, 'atlas-reference-secondary');
+          this._button(actions, '采用源笔记选段', async () => draw(await this.plugin.reviewLocalSelection(evidence)), 'atlas-reference-primary');
           return;
         }
         let full = null;
@@ -1826,20 +1830,19 @@ class ProvenanceLensView extends obsidian.ItemView {
           full.createEl('summary', { text: '展开源笔记全文后核对' });
           full.createEl('pre', { text: review.passage.text, cls: 'atlas-reference-text' });
         } else {
-          row.createEl('p', { text: '当前源文 · 待你核对', cls: 'atlas-empty-hint' });
           row.createEl('pre', { text: review.passage.text, cls: 'atlas-reference-text' });
         }
-        if (!this.plugin.isCafeConnected) row.createEl('p', {
-          text: '未接入猫咖：点「对照改这篇」可先备好材料并前往连接，连上后自动带入草稿，由你发送。', cls: 'atlas-empty-hint'
-        });
         const actions = row.createDiv('atlas-reference-actions');
-        this._button(actions, '对照改这篇', () => this.plugin.prepareSourceComparison(file, evidence, review));
+        this._button(actions, '对照改这篇', () => this.plugin.prepareSourceComparison(file, evidence, review), 'atlas-reference-primary');
         const confirm = this._button(actions, '仍有效', async () => {
           if (full && !full.open) throw Error('请先展开并查看完整源文');
           await this.plugin.refreshLocalEvidence(file, index, evidence, review);
           new obsidian.Notice('已记录你对这篇笔记的确认；正文保持原样');
-        });
+        }, 'atlas-reference-secondary');
         confirm.title = '我已查看新内容，并确认这篇笔记的结论仍然适用';
+        if (!this.plugin.isCafeConnected) row.createEl('p', {
+          text: '未接入猫咖：点「对照改这篇」可先备好材料并前往连接，连上后自动带入草稿，由你发送。', cls: 'atlas-empty-hint atlas-reference-offline-hint'
+        });
         if (full) {
           confirm.disabled = !full.open;
           full.addEventListener('toggle', () => {
@@ -6882,6 +6885,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
     const leaves = this.app.workspace.getLeavesOfType('markdown');
     const leaf = leaves.find(l => l.view.file?.path === owner.path) || this.app.workspace.getLeaf('tab');
     await leaf.openFile(owner);
+    this.app.workspace.setActiveLeaf(leaf, { focus: true });
     await this.app.workspace.revealLeaf(leaf);
     await this.activateLens();
     const view = this.app.workspace.getLeavesOfType(VIEW_TYPE_PROVENANCE_LENS)[0]?.view;

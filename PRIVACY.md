@@ -53,7 +53,7 @@ Selecting a star explicitly checks only that note's Cafe citations, through the 
 
 Only after you enable **活点** while connected and the chart is visible does it read the project's active execution projection, using one known bound conversation as the route anchor. At most one request is in flight; subsequent reads wait at least ten seconds. Only executions matching the chart's explicitly bound current-Cafe conversations are displayed. A live marker means the bound conversation is active, not that a cat is reading that note. Switching off 活点, hiding or closing the chart, disconnecting or changing Cafe retires the loop and ignores late answers. Unsupported or failed reads leave the local contributor view available. Execution reads reuse the in-memory session cookie described above; no new persistent activity log is created.
 
-## Local source-note evidence (0.0.12 local trial)
+## Local source-note evidence (0.0.12)
 
 Local note evidence is checked entirely inside the vault, without a Cafe connection or network request. Opening the chart alone does not read source bodies. Selecting a sourced star, displaying it in the Lens, or editing a source of the selected note reads that note's local sources afresh. Paths are vault-relative Markdown paths; the plugin does not read arbitrary filesystem URLs.
 

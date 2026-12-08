@@ -17,7 +17,7 @@ Click a star to clear the surrounding field and unfold an astrolabe: inner sourc
 
 The bottom **活点** toggle reveals a parchment dial with an ink ripple, alternating pawprints and clickable swallowtail contributor ribbons. Trails follow note-modification order. Ribbons and cat pills filter contributors; source/peer page controls keep all records reachable. Changed sources turn their whole filament crimson. While connected and visible, this explicit mode may show activity in bound conversations; it does not claim that a cat is reading a file. Opening the chart alone sends no requests. See [PRIVACY.md](PRIVACY.md) for the exact network behavior. Available in 0.0.11 after independent review and operator trial approval.
 
-### Local source changes (0.0.12 local trial)
+### Local source changes (0.0.12)
 
 Local references live at the bottom of the Lens, with no separate toolbar tab or catalog. Saving a discussion reply records the request's selected passages, or a whole-file fingerprint when the current note was attached in chat or a seminar. Whole-file tracking does not expand the existing context preview sent to the Cafe or claim that a cat read every byte.
 

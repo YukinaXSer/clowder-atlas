@@ -1,4 +1,4 @@
-# 0.0.12 — local reference changes (local trial candidate)
+# 0.0.12 — local reference changes
 
 - Reference checking is a quiet section at the bottom of the Lens. Unchanged references occupy one line; changed ones show current material inline, with no standalone catalog or normal review modal.
 - Source edits mark affected notes under **由此篇提炼**. Open a derived note to compare its current sources or stage a comparison draft with **对照改这篇**. Existing basket items and draft text are preserved; only the user sends the message.
@@ -9,7 +9,7 @@
 - **仍有效** confirms the displayed current source while leaving the conclusion unchanged. Whole-file sources require expansion of all raw content first. Concurrent source or evidence edits reject stale approval; broken positions require explicit reselection and missing sources cannot be confirmed.
 - Local star portals retain changed-source filaments and open the corresponding Lens reference. All local checks work offline; no external dependency, source-note rewrite, automatic send or Cafe index refresh is introduced.
 
-This is a local trial candidate. Independent review and a new operator trial are required before publication.
+Validated in isolated desktop Obsidian and independently reviewed; publication was approved by the operator after local delivery. Install main.js, manifest.json and styles.css from the same release. The approved R6 local trial has identical plugin files and needs no reinstall. No settings migration or external dependency is added.
 
 # 0.0.11 — Marauder star chart
 

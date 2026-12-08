@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { createHash, webcrypto } from 'node:crypto';
 const host={Plugin:class{},ItemView:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}};
 const box={module:{exports:{}},require:()=>host,console,URL,TextEncoder,crypto:webcrypto,setTimeout,clearTimeout,setInterval,clearInterval};
-const names=['captureLocalEvidence','readLocalEvidence','localNoteEvidence','collectStarPassages'];
+const names=['captureLocalEvidence','readLocalEvidence','localNoteEvidence','collectStarPassages','CafeChatView'];
 vm.runInNewContext(fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8')+'\nmodule.exports.t={'+names.map(n=>n+':typeof '+n+'==="function"?'+n+':null').join(',')+'};',box);
 const Plugin=box.module.exports,t=Plugin.t;
 const source='# Release approval\n\n周五发版\n';
@@ -125,6 +125,22 @@ await test('source comparison stages the owner and displayed current source, pre
  assert(p.chatPassages.some(x=>x.path===owner.path&&x.text==='Old conclusion'));
  assert(p.chatPassages.some(x=>x.path===file.path&&x.text==='周一发版'));
  assert(opened.appendText.includes('对照'),'the action prepares a draft for human sending');
+ assert.equal(opened.sourceComparison,true,'offline chat must identify the prepared comparison for connection guidance');
+});
+await test('an offline comparison shows connection guidance and keeps its context for reconnect without sending',async()=>{
+ const plugin={cafeClient:null},view=new t.CafeChatView({},plugin);
+ view._offlineComparisonHint={hidden:true};
+ const context={passage:true,sourceComparison:true,appendText:'请对照最新源文'};
+ assert.equal(await view.applyChatContext(context),true);
+ assert.equal(view._offlineComparisonHint.hidden,false);
+ assert.equal(view._pendingContext,context);
+ await view.applyChatContext({}); // returning to the offline chat must not replace its prepared context
+ assert.equal(view._pendingContext,context);
+ assert.equal(view._offlineComparisonHint.hidden,false);
+ view._input={value:'保留我的草稿',focus:()=>{}};view._renderPassage=()=>{};
+ view._loadMessages=async()=>{};view._pollSoon=()=>{};
+ await view.applyChatContext(view._pendingContext);
+ assert.equal(view._input.value,'保留我的草稿\n\n请对照最新源文');
 });
 await test('a star portal for a second excerpt of the same source scrolls to that exact reference row',async()=>{
  const p=new Plugin(),owner={path:'derived.md'};let scrolled=-1;

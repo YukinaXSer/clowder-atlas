@@ -1829,9 +1829,11 @@ class ProvenanceLensView extends obsidian.ItemView {
           row.createEl('p', { text: '当前源文 · 待你核对', cls: 'atlas-empty-hint' });
           row.createEl('pre', { text: review.passage.text, cls: 'atlas-reference-text' });
         }
+        if (!this.plugin.isCafeConnected) row.createEl('p', {
+          text: '未接入猫咖：点「对照改这篇」可先备好材料并前往连接，连上后自动带入草稿，由你发送。', cls: 'atlas-empty-hint'
+        });
         const actions = row.createDiv('atlas-reference-actions');
-        this._button(actions, this.plugin.isCafeConnected ? '对照改这篇' : '打开源笔记',
-          () => this.plugin.isCafeConnected ? this.plugin.prepareSourceComparison(file, evidence, review) : openSource());
+        this._button(actions, '对照改这篇', () => this.plugin.prepareSourceComparison(file, evidence, review));
         const confirm = this._button(actions, '仍有效', async () => {
           if (full && !full.open) throw Error('请先展开并查看完整源文');
           await this.plugin.refreshLocalEvidence(file, index, evidence, review);
@@ -3799,6 +3801,7 @@ class CafeChatView extends obsidian.ItemView {
     this._config = null;
     this._configStatus = null;
     this._offlineManualBtn = null;
+    this._offlineComparisonHint = null;
     this._passageRow = null;
     this._sendBtn = null;
     this._runBar = null;
@@ -3895,7 +3898,8 @@ class CafeChatView extends obsidian.ItemView {
     // this context is applied then, also when it was kept for onOpen. False when not applied.
     if (options.client && options.client !== this.plugin.cafeClient) return false;
     if (!this._input) {
-      this._pendingContext = options;
+      if (Object.keys(options).length) this._pendingContext = options;
+      if (this._offlineComparisonHint) this._offlineComparisonHint.hidden = !this._pendingContext?.sourceComparison;
       return true;
     }
     if (options.threadId && options.threadId !== this._threadId) {
@@ -3934,6 +3938,10 @@ class CafeChatView extends obsidian.ItemView {
     const offline = container.createDiv('atlas-chat-offline');
     setAtlasIcon(offline.createDiv({ cls: 'atlas-chat-offline-icon', attr: { 'aria-hidden': 'true' } }), ['unplug', 'plug-zap', 'coffee']);
     offline.createEl('h3', { text: '还没连上猫咖' });
+    this._offlineComparisonHint = offline.createEl('p', {
+      text: '已备好「对照改这篇」的笔记材料与提问草稿，点下方「一键连接猫咖」连上后自动填入输入框，由你发送。', cls: 'atlas-empty-hint'
+    });
+    this._offlineComparisonHint.hidden = !this._pendingContext?.sourceComparison;
     offline.createEl('p', { text: '猫咖（Clowder AI）是猫猫们工作和聊天的地方。连上之后，伴读席、研讨会和对话都会出现在这里。' });
     const lastError = this.plugin.settings.catCafeEnabled && this.plugin.cafeClient?.lastError;
     if (lastError) offline.createEl('p', { text: `连不上 ${this.plugin.settings.catCafeAddress}：${lastError}`, cls: 'atlas-cafe-onboard-error' });
@@ -6290,7 +6298,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
     const ownerIndex = next.findIndex(p => samePassage(p, note)) + 1;
     const sourceIndex = next.findIndex(p => samePassage(p, review.passage)) + 1;
     await this.setChatPassages(next);
-    await this.openCafeChat({ passage: true, appendText: `请对照 [#${sourceIndex}] 最新源文，复核 [#${ownerIndex}] 这篇笔记：指出受影响的结论，给出可复制的修改稿，并说明哪些结论仍然成立。先供我审阅，不自动改写笔记。` });
+    await this.openCafeChat({ passage: true, sourceComparison: true, appendText: `请对照 [#${sourceIndex}] 最新源文，复核 [#${ownerIndex}] 这篇笔记：指出受影响的结论，给出可复制的修改稿，并说明哪些结论仍然成立。先供我审阅，不自动改写笔记。` });
   }
 
   // Domain writes explicitly invalidate the Lens; unrelated settings saves must not redraw its reading state.

@@ -2,6 +2,7 @@
 
 - Reference checking is a quiet section at the bottom of the Lens. Unchanged references occupy one line; changed ones show current material inline, with no standalone catalog or normal review modal.
 - Source edits mark affected notes under **由此篇提炼**. Open a derived note to compare its current sources or stage a comparison draft with **对照改这篇**. Existing basket items and draft text are preserved; only the user sends the message.
+- The comparison button stays visible while disconnected, with inline guidance. It prepares materials locally and opens the connection page; connecting brings the draft into the composer without sending it.
 - Saving replies to selected-passage, attached-note chat and per-note seminar requests automatically records their source versions. Whole-note contexts use full-file fingerprints without changing the existing sent-preview limits or becoming paragraph replacement targets.
 - **仍有效** confirms the displayed current source while leaving the conclusion unchanged. Whole-file sources require expansion of all raw content first. Concurrent source or evidence edits reject stale approval; broken positions require explicit reselection and missing sources cannot be confirmed.
 - Local star portals retain changed-source filaments and open the corresponding Lens reference. All local checks work offline; no external dependency, source-note rewrite, automatic send or Cafe index refresh is introduced.

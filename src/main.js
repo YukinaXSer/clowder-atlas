@@ -458,6 +458,14 @@ function localNotePath(ref) {
 function localNoteEvidence(note) {
   return (note?.atlas_evidence || []).flatMap((e, index) => e?.type === 'note' ? [{ evidence: e, index }] : []);
 }
+function localEvidenceCatalog(app, query = '') {
+  const term = query.trim().toLocaleLowerCase();
+  return app.vault.getMarkdownFiles().flatMap(owner => {
+    const note = SpecParser.parse(app.metadataCache.getFileCache(owner)?.frontmatter);
+    return localNoteEvidence(note).map(({ evidence, index }) => ({ owner, title: note.title || owner.basename, evidence, index }));
+  }).filter(row => !term || [row.title, row.owner.path, row.evidence.label, row.evidence.ref].some(s => String(s || '').toLocaleLowerCase().includes(term)))
+    .sort((a, b) => a.owner.path.localeCompare(b.owner.path) || a.index - b.index);
+}
 async function localSHA256(text) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
@@ -1652,6 +1660,7 @@ class ProvenanceLensView extends obsidian.ItemView {
     if (file) this._dirtyPaths.add(file.path);
     clearTimeout(this._refreshTimer);
     this._refreshTimer = setTimeout(async () => {
+      if (this._evidenceMode) { this._dirtyPaths.clear(); await this.refresh(); return; }
       const current = this.currentFile, generation = this._generation;
       const dirty = [...this._dirtyPaths];
       this._dirtyPaths.clear();
@@ -1664,6 +1673,10 @@ class ProvenanceLensView extends obsidian.ItemView {
     }, 100);
   }
   async updateForActiveFile(force = true) {
+    if (this._evidenceMode) {
+      if (force || this._needsRefresh) await this._renderEvidenceCatalog();
+      return;
+    }
     let file = this.app.workspace.getActiveFile();
     const viewType = this.app.workspace.activeLeaf?.view?.getViewType?.();
     if (!file && [VIEW_TYPE_PROVENANCE_LENS, VIEW_TYPE_CAFE_CHAT, VIEW_TYPE_STAR_CHART].includes(viewType)) file = this.currentFile;
@@ -1687,6 +1700,7 @@ class ProvenanceLensView extends obsidian.ItemView {
       const welcome = root.createDiv('atlas-lens-welcome');
       welcome.createEl('h3', { text: '从一篇笔记开始' });
       welcome.createEl('p', { text: '打开笔记，查看引用原句、收集研究材料，或回到相关研讨。' });
+      this._button(welcome, '查看本地依据', () => this.plugin.openLocalEvidence());
       this._button(welcome, '打开记忆星图', () => this.plugin.openStarChart());
       return;
     }
@@ -1750,6 +1764,72 @@ class ProvenanceLensView extends obsidian.ItemView {
       finally { button.disabled = false; }
     });
     return button;
+  }
+  async _renderEvidenceCatalog() {
+    const root = this.containerEl.children[1], scrollTop = root.scrollTop;
+    if (!root.getClientRects().length) { this._needsRefresh = true; return; }
+    const focusSearch = this._evidenceInput?.matches(':focus'), cursor = this._evidenceInput?.selectionStart;
+    this._needsRefresh = false;
+    const generation = ++this._generation;
+    root.empty(); root.addClass('atlas-provenance-lens'); root.addClass('atlas-lens-v2');
+    this.plugin.renderUnifiedNavBar(root, 'evidence');
+    const section = root.createDiv('atlas-evidence-catalog');
+    const heading = section.createDiv('atlas-evidence-heading');
+    heading.createEl('h3', { text: '本地依据' });
+    this._button(heading, '重新核对', () => this.refresh());
+    section.createEl('p', { text: '源笔记改动后先暂扣旧依据；查看原句并确认后，再更新依据版本。', cls: 'atlas-empty-hint' });
+    const demo = this.app.vault.getAbstractFileByPath('_atlas/demos/local-note-evidence/30秒试玩.md');
+    if (demo?.extension === 'md') this._button(section, '打开三步试玩说明', () => this.app.workspace.getLeaf(false).openFile(demo));
+    const all = localEvidenceCatalog(this.app), reviews = new Map();
+    const search = this._evidenceInput = section.createEl('input', { type: 'search', placeholder: '搜索结晶笔记或源笔记', cls: 'atlas-evidence-search', attr: { 'aria-label': '搜索本地依据' } });
+    search.value = this._evidenceQuery || '';
+    const count = section.createEl('p', { cls: 'atlas-empty-hint' });
+    const list = section.createDiv('atlas-evidence-list');
+    const rank = state => ({ updated: 0, gone: 0, unknown: 1, unverified: 1, ok: 2 }[state] ?? 1);
+    const draw = () => {
+      if (generation !== this._generation) return;
+      list.empty();
+      const term = search.value.trim().toLocaleLowerCase();
+      const shown = all.filter(row => !term || [row.title, row.owner.path, row.evidence.label, row.evidence.ref].some(s => String(s || '').toLocaleLowerCase().includes(term)))
+        .sort((a, b) => rank(reviews.get(a)?.state) - rank(reviews.get(b)?.state));
+      const pending = [...reviews.values()].filter(r => r.state !== 'ok').length;
+      count.setText(`共 ${all.length} 条${reviews.size < all.length ? ' · 正在核对…' : ` · ${pending} 条待核对`}${term ? ` · 匹配 ${shown.length} 条` : ''}`);
+      if (!shown.length) {
+        list.createEl('p', { text: all.length ? '没有匹配的依据，试试笔记名或原句标签。' : '当前库还没有带本地依据的笔记。在对话中引用源笔记段落，并把回复存为待结晶笔记后，依据会出现在这里。', cls: 'atlas-empty-hint' });
+        if (!all.length) this._button(list, '去对话', () => this.plugin.openCafeChat());
+      }
+      const limit = this._evidenceLimit || 20;
+      for (const row of shown.slice(0, limit)) {
+        const { owner, evidence, index } = row, review = reviews.get(row);
+        const card = list.createDiv('atlas-evidence-row'); card.dataset.owner = owner.path; card.dataset.ref = evidence.ref;
+        const top = card.createDiv('atlas-evidence-row-top');
+        const state = top.createEl('span', { text: localEvidenceStateLabel(review), cls: 'atlas-lens-cite-state', attr: { 'data-state': review?.state || 'checking' } });
+        state.title = review?.detail || '';
+        this._button(top, '核对原句', () => new LocalEvidenceModal(this.app, this.plugin, owner, index, evidence).open(), 'atlas-evidence-review mod-cta');
+        card.createEl('strong', { text: row.title });
+        card.createEl('p', { text: `依据：${evidence.label || evidence.ref}`, cls: 'atlas-evidence-source' });
+        card.createEl('p', { text: evidence.ref, cls: 'atlas-header-path' });
+        card.createEl('p', { text: review?.state === 'ok' ? review.scope === 'file' ? '源笔记全文未变，可核对全文。' : review.passage?.text || '打开源笔记查看全文。'
+          : review?.detail || '正在核对源笔记版本…', cls: 'atlas-evidence-preview' });
+        const actions = card.createDiv('atlas-evidence-actions');
+        this._button(actions, '打开笔记', () => this.app.workspace.getLeaf(false).openFile(owner));
+        const source = localNotePath(evidence.ref) && this.app.vault.getAbstractFileByPath(evidence.ref);
+        const open = this._button(actions, '打开源笔记', () => this.app.workspace.getLeaf(false).openFile(source));
+        open.disabled = source?.extension !== 'md';
+        this._button(actions, '在星图查看', () => this.plugin.openStarChart({ focusPath: owner.path }));
+      }
+      if (shown.length > limit) this._button(list, '显示更多依据', () => { this._evidenceLimit = limit + 20; draw(); });
+    };
+    search.addEventListener('input', () => { this._evidenceQuery = search.value; this._evidenceLimit = 20; draw(); });
+    draw(); root.scrollTop = scrollTop;
+    if (focusSearch) { search.focus({ preventScroll: true }); search.setSelectionRange(cursor, cursor); }
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(3, all.length) }, async () => {
+      while (next < all.length && generation === this._generation) {
+        const row = all[next++]; reviews.set(row, await readLocalEvidence(this.app, row.evidence));
+      }
+    }));
+    if (generation === this._generation) { const position = root.scrollTop; draw(); root.scrollTop = position; }
   }
   async _renderCards(parent, title, entries, generation, inbound) {
     const section = parent.createDiv('atlas-lens-section');
@@ -1853,6 +1933,9 @@ class ProvenanceLensView extends obsidian.ItemView {
       const state = row.createEl('p', { text: '核对中', cls: 'atlas-lens-cite-state' });
       const preview = row.createEl('p', { cls: 'atlas-lens-snippet' });
       this._button(row, '核对原句', () => new LocalEvidenceModal(this.app, this.plugin, file, index, evidence).open(), 'atlas-lens-cite-open');
+      const source = localNotePath(evidence.ref) && this.app.vault.getAbstractFileByPath(evidence.ref);
+      const open = this._button(row, '打开源笔记', () => this.app.workspace.getLeaf(false).openFile(source), 'atlas-lens-cite-open');
+      open.disabled = source?.extension !== 'md';
       return { evidence, state, preview };
     });
     for (const { evidence, state, preview } of rows) {
@@ -6030,6 +6113,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
       name: 'Open Provenance Lens',
       callback: () => this.activateLens(),
     });
+    this.addCommand({ id: 'open-local-evidence', name: '查看本地依据', callback: () => this.openLocalEvidence() });
 
     this.addCommand({
       id: 'insert-memory-template-minimal',
@@ -6128,6 +6212,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
     this.addRibbonIcon('cat', 'Clowder Atlas', (evt) => {
       const menu = new obsidian.Menu();
       menu.addItem(item => item.setTitle('溯源透镜（右侧伴读台）').setIcon('eye').onClick(() => this.activateLens()));
+      menu.addItem(item => item.setTitle('本地依据（查看变动与核对）').setIcon('file-check').onClick(() => this.openLocalEvidence()));
       menu.addItem(item => item.setTitle('猫咖对话（右侧研讨流）').setIcon('message-circle').onClick(() => this.openCafeChat()));
       menu.addItem(item => item.setTitle('针对当前笔记开研讨会').setIcon('graduation-cap').onClick(() => this.openSeminarModal()));
       menu.addSeparator();
@@ -6573,6 +6658,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
     const actions = topbar.createDiv('atlas-topbar-actions');
     const navItems = [
       { id: 'lens', label: '透镜', title: '当前笔记溯源透镜', onClick: () => this.activateLens() },
+      { id: 'evidence', label: '依据', title: '本地依据：查看原句与源笔记变动', onClick: () => this.openLocalEvidence() },
       { id: 'chat', label: '对话', title: '猫咖实时对话流', onClick: () => this.openCafeChat() },
       { id: 'stars', label: '星图', title: '打开 3D 记忆星图', onClick: () => this.openStarChart() },
     ];
@@ -6830,18 +6916,25 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
 
   // ── Provenance Lens & Views ──
 
-  async activateLens() {
+  async openLocalEvidence() { return this.activateLens({ evidence: true }); }
+
+  async activateLens({ evidence = false } = {}) {
     const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_PROVENANCE_LENS);
     if (existing.length) {
-      this.app.workspace.revealLeaf(existing[0]);
-      existing[0].view?.updateForActiveFile?.(false);
+      const view = existing[0].view, changed = view._evidenceMode !== evidence;
+      view._evidenceMode = evidence;
+      await this.app.workspace.revealLeaf(existing[0]);
+      if (changed) await view.refresh();
+      else await view.updateForActiveFile(false);
       return;
     }
 
     const leaf = this.app.workspace.getRightLeaf(false);
     if (leaf) {
       await leaf.setViewState({ type: VIEW_TYPE_PROVENANCE_LENS, active: true });
-      this.app.workspace.revealLeaf(leaf);
+      leaf.view._evidenceMode = evidence;
+      await this.app.workspace.revealLeaf(leaf);
+      if (evidence) await leaf.view.refresh();
     }
   }
 

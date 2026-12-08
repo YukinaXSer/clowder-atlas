@@ -1,5 +1,7 @@
 # 0.0.12 — local source-note evidence (local trial candidate)
 
+- A visible **依据** toolbar tab and cat-ribbon menu open the vault's local evidence list directly. Review quotes, open sources for editing, and locate the relevant star without hotkeys, English commands or file lookup. The list follows saved source changes and makes no network request or new note.
+
 - Pending notes keep the actually cited local passages as `atlas_evidence` entries, with vault-relative paths, exact UTF-8 SHA-256 fingerprints and passage locators. Multiple excerpts from one file remain distinct.
 - The Lens and selected star check local sources without a Cafe connection. Saved source changes invalidate the displayed evidence automatically; missing files are unavailable and old notes without comparable versions remain unverified. Only source portals/filaments carry the local warning.
 - Review shows current text separately from verified evidence. Explicit confirmation updates one evidence entry and its review time, leaving the conclusion and other metadata unchanged. Source edits after preview and concurrent evidence edits block stale confirmations.

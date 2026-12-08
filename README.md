@@ -19,6 +19,8 @@ The bottom **活点** toggle reveals a parchment dial with an ink ripple, altern
 
 ### Local source changes (0.0.12 local trial)
 
+Click **依据** in the Atlas reading/chat toolbar, or **本地依据（查看变动与核对）** in the cat ribbon menu, to see the vault's existing local evidence. Review the current quote, open its source, open the derived note, or locate its star directly from that list. Source saves update the visible list. No hotkey, English command, or prior file lookup is needed; an empty list explains how to record evidence without creating demo notes.
+
 Pending notes now record the exact local passages their request cited. Edit a source and save it: the selected derived note's source filament and portal turn crimson, and its Lens withholds the old evidence. Review the current sentence and explicitly confirm its new version before reopening it. This verifies an evidence edge; it does not rewrite the derived conclusion or refresh a Cafe document index. Everything in this loop works offline. Try the three-step sample in [demo/START-HERE.md](demo/START-HERE.md).
 
 ## What you can do

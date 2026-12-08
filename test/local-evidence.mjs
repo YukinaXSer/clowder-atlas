@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { createHash, webcrypto } from 'node:crypto';
 const host={Plugin:class{},ItemView:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}};
 const box={module:{exports:{}},require:()=>host,console,URL,TextEncoder,crypto:webcrypto,setTimeout,clearTimeout,setInterval,clearInterval};
-const names=['captureLocalEvidence','readLocalEvidence','localNoteEvidence','collectStarPassages'];
+const names=['captureLocalEvidence','readLocalEvidence','localNoteEvidence','collectStarPassages','localEvidenceCatalog'];
 vm.runInNewContext(fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8')+'\nmodule.exports.t={'+names.map(n=>n+':typeof '+n+'==="function"?'+n+':null').join(',')+'};',box);
 const Plugin=box.module.exports,t=Plugin.t;
 const source='# Release approval\n\n周五发版\n';
@@ -15,6 +15,15 @@ const app={vault:{getAbstractFileByPath:p=>p===file.path?file:null,read:async()=
 const hash=s=>createHash('sha256').update(s).digest('hex');
 let passed=0,failed=0;
 async function test(name,fn){try{content=source;await fn();passed++;console.log('PASS '+name);}catch(e){failed++;console.log('FAIL '+name+': '+e.message);}}
+await test('the visible evidence entry finds existing source references without source reads, writes or Cafe',async()=>{
+ const owners=[{path:'decisions/Release.md',basename:'Release'},{path:'plain.md',basename:'plain'}];
+ const refs=[{type:'paper',ref:'ignore'},{type:'note',ref:'notes/Approval.md',label:'发版批准'},{type:'note',ref:'notes/Approval.md',label:'另一段'}];
+ const catalogApp={vault:{getMarkdownFiles:()=>owners},metadataCache:{getFileCache:f=>({frontmatter:f===owners[0]?{atlas_version:'v1',title:'发版依据演示',atlas_evidence:refs}:undefined})}};
+ const rows=t.localEvidenceCatalog(catalogApp);assert.equal(rows.length,2);assert.equal(rows[0].owner.path,owners[0].path);
+ assert.equal(rows[0].title,'发版依据演示');assert.equal(rows[0].index,1);assert.equal(rows[1].index,2);assert.equal(rows[1].evidence,refs[2]);
+ assert.equal(t.localEvidenceCatalog(catalogApp,'发版批准').length,1);assert.equal(t.localEvidenceCatalog(catalogApp,'notes/Approval').length,2);
+ assert.equal(t.localEvidenceCatalog(catalogApp,'不存在').length,0);
+});
 await test('pending replies record every actually cited local paragraph, at the request version',async()=>{
  const p=new Plugin();p.settings={atlasDir:'_atlas',revisionTargets:{r:{id:'r',cafe:'http://cafe.invalid',threadId:'t',messageIds:['u'],passages:[passage,{...passage,text:'另一段原话',from:{line:5,ch:0},to:{line:5,ch:5}}]}}};
  let created;p.app={...app,vault:{...app.vault,createFolder:async()=>{},create:async(path,text)=>{created=text;return {path,basename:'pending'};}},workspace:{...app.workspace,getActiveFile:()=>null,getLeaf:()=>({openFile:async()=>{}})}};

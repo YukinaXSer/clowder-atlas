@@ -132,6 +132,7 @@ body.theme-dark {
 
 .atlas-topbar-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   padding: 2px;
@@ -139,6 +140,23 @@ body.theme-dark {
   background: var(--atlas-bg-subtle);
   border: 1px solid var(--atlas-border-card);
 }
+
+/* Local evidence lives in the existing reading pane; its actions remain visible without hotkeys. */
+.atlas-evidence-catalog { min-width: 0; padding: 4px 14px 14px; }
+.atlas-evidence-heading, .atlas-evidence-row-top, .atlas-evidence-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+}
+.atlas-evidence-heading, .atlas-evidence-row-top { justify-content: space-between; }
+.atlas-evidence-heading h3 { margin: 8px 0; }
+.atlas-evidence-catalog .atlas-evidence-search { width: 100%; margin-top: 12px; }
+.atlas-evidence-row { padding: 12px 0; border-bottom: 1px solid var(--background-modifier-border); }
+.atlas-evidence-row > strong { display: block; margin-top: 8px; overflow-wrap: anywhere; }
+.atlas-evidence-row p { margin: 5px 0; overflow-wrap: anywhere; }
+.atlas-evidence-source { color: var(--text-muted); font-size: 12px; }
+.atlas-evidence-preview { font-size: 12px; white-space: pre-wrap; max-height: 10em; overflow-y: auto; }
+.atlas-evidence-actions { margin-top: 10px; }
+.atlas-evidence-catalog button { min-height: 28px; height: auto; white-space: normal; }
+.atlas-local-review button[hidden] { display: none; }
 
 .atlas-topbar button.atlas-icon-btn {
   display: inline-flex;

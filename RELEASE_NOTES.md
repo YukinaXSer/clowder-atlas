@@ -1,3 +1,10 @@
+# 0.0.13 — Clowder AI Air local trial
+
+- Connect to Air on port 3030 or use the original Hub. The configured address takes precedence over local discovery.
+- See available agents and vault topics, create a topic with **+**, send chat or seminar messages, follow replies, stop generation, and open the current topic in Air.
+- Search Air public messages and recheck quoted text. Legacy matter pages remain available on the original Hub.
+- Check Air before retrying after a timeout. Its v1 API has no request-key deduplication.
+
 # 0.0.12 — local reference changes
 
 - Reference checking is a quiet section at the bottom of the Lens. Unchanged references occupy one line; changed ones show current material inline, with no standalone catalog or normal review modal.

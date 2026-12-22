@@ -10,10 +10,10 @@ const VIEW_TYPE_STAR_CHART = 'clowder-atlas-star-chart';
 const VIEW_TYPE_CAFE_CHAT = 'clowder-atlas-cafe-chat';
 const ATLAS_DIR_DEFAULT = '_atlas';
 // For people who don't have Clowder AI yet — the official README's Quick Start (desktop installer, or from source).
-const CLOWDER_RELEASES_URL = 'https://github.com/zts212653/clowder-ai/releases/latest';
-const CLOWDER_INSTALL_URL = 'https://github.com/zts212653/clowder-ai#quick-start';
-// Local ports where a Cat Cafe API usually listens (3004 is the Clowder AI default).
-const CAFE_SCAN_PORTS = [3004, 3000, 3001, 3005, 4000, 8080];
+const CLOWDER_RELEASES_URL = 'https://github.com/meow-club/clowder-ai-air/releases/latest';
+const CLOWDER_INSTALL_URL = 'https://github.com/meow-club/clowder-ai-air';
+// Local ports where a Cat Cafe API usually listens (3030 for Air, 3004 for the original Hub).
+const CAFE_SCAN_PORTS = [3030, 3004, 3000, 3001, 3005, 4000, 8080];
 const CAT_COLORS = {
   opus:    { name: '布偶猫/宪宪', breed: '布偶猫', nickname: '宪宪', mention: '@opus',    color: '#6C8EBF', label: '布偶蓝', specialty: '深度思考 · 系统架构' },
   astra:   { name: '缅因猫/砚砚', breed: '缅因猫', nickname: '砚砚', mention: '@砚砚',    color: '#D4A574', label: '缅因琥珀', specialty: '代码审计 · 质量守护' },
@@ -57,7 +57,7 @@ const DEFAULT_SETTINGS = {
   enableGraphColors: true,
   showStatusBar: false,
   catCafeEnabled: false,
-  catCafeAddress: 'http://localhost:3004',
+  catCafeAddress: 'http://localhost:3030',
   defaultMemoryType: 'semantic',
   syncFrequency: 'manual',
   debugLog: false,
@@ -546,6 +546,20 @@ function cafeDate(timestamp) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+function hitParagraph(content, hit) {
+  const snippet = hit.snippet?.text || '';
+  if (!String(hit.contentRevision).startsWith('air:')) return citedParagraph(content, snippet, hit.highlights);
+  // Air folds whitespace and adds ellipses. Never quote a stale snippet or an attachment name
+  // as if it were the original message. The viewer can still select words in the current body.
+  const term = hit.highlights?.[0];
+  const needle = term && snippet.slice(term.start, term.end);
+  const excerpt = snippet.replace(/^…|…$/g, '');
+  if (!needle || !content.includes(needle) || !content.replace(/\s+/g, ' ').includes(excerpt)) {
+    return { text: '', start: -1, end: -1 };
+  }
+  return citedParagraph(content, needle);
+}
+
 /**
  * What is quoted of a cafe message by default: the paragraph (between blank lines) the search hit is in, whole when it
  * is short, else CITATION_CHARS of it around the hit. { text, start, end }, an exact part of `content`. When the hit
@@ -679,9 +693,179 @@ function memoryFailureText(err) {
 // little longer and receives the cafe's own answer. Looking for a cafe on the usual ports does not wait that long.
 const CAFE_TIMEOUTS = { read: 15000, send: 20000, search: 20000, probe: 4000 };
 
+// Air serves its UI and v1 API together. Keep its wire format here so the chat, Lens and chart share
+// the same message identities. Never fall back to another protocol on a write.
+class AirApi {
+  constructor(client) {
+    this.client = client;
+  }
+
+  request(path, body, timeoutMs) {
+    this.client._stillInUse();
+    return this.client._fetch('/api/v1' + path, {
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), timeoutMs,
+    });
+  }
+
+  topic(id) {
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id)) throw new Error('请先在 Air 新开或选择一个话题');
+    return '/topics/' + encodeURIComponent(id);
+  }
+
+  async cats() {
+    const data = await this.request('/agents');
+    if (!Array.isArray(data?.agents) || data.agents.some(a => !a?.id || !(a.displayName || a.name))) {
+      throw new Error('Air 没有返回有效的成员列表');
+    }
+    return data.agents.filter(a => a.available && !a.runtimeUnavailable).map(a => ({
+      id: a.id, name: a.name, nickname: a.displayName || a.name, mention: '@' + (a.name || a.displayName),
+      color: { primary: a.color }, avatar: /^\/(?!\/)/.test(a.avatar) ? a.avatar : null,
+    }));
+  }
+
+  async topics(projectPath) {
+    const data = await this.request('/topics');
+    if (!Array.isArray(data?.topics)) throw new Error('Air 没有返回有效的话题列表');
+    // An unrelated project (including the daily companion topic) is never a default destination.
+    return data.topics.filter(t => t?.id && !t.archived && projectPath && t.projects?.some(p => p.path === projectPath))
+      .map(t => ({ id: t.id, title: t.title, projectPath, activeAgentIds: t.activeAgentIds }));
+  }
+
+  async createThread(title, projectPath) {
+    if (!projectPath) throw new Error('无法确定当前库路径，未创建 Air 话题');
+    let topic;
+    try {
+      topic = await this.request('/topics', { title, projectPaths: [projectPath] });
+    } catch (err) {
+      if (!err.replaced && (!err.status || err.status >= 500)) err.message += '。Air 可能已创建话题，请先刷新话题列表';
+      throw err;
+    }
+    if (!topic?.id || !topic.projects?.some(p => p.path === projectPath)) throw new Error('请在 Air 核对新话题和关联项目');
+    return topic;
+  }
+
+  async preview(id, content) {
+    const result = await this.request(this.topic(id) + '/routing/preview', { content }, this.client.timeouts.read);
+    if (!Array.isArray(result?.targetAgentIds) || !result.targetAgentIds.length) throw new Error('Air 没有可接收这条消息的成员');
+    return result.targetAgentIds;
+  }
+
+  async send(id, content, words, recipients) {
+    const path = this.topic(id) + '/messages';
+    // Air routes from the complete content and accepts no explicit recipient list. Compare its two
+    // previews before sending anything quoted. Never allow a mention in a note to add another agent.
+    const expected = recipients?.length ? recipients : words !== null ? await this.preview(id, words) : null;
+    if (expected) {
+      const actual = await this.preview(id, content);
+      if (actual.length !== expected.length || actual.some(agent => !expected.includes(agent))) {
+        throw new Error('引用中的提及改变了 Air 收件人，请调整选段后再发');
+      }
+    }
+    this.client._stillInUse();
+    try {
+      const result = await this.request(path, { content });
+      if (!result?.message?.id) throw new Error('Air 没有返回消息编号');
+      if (!result.routing?.targetAgentIds?.length) new obsidian.Notice('消息已保存在 Air，当前没有可回复的成员');
+      return { userMessageId: result.message.id, entries: (result.routing?.targetAgentIds || []).map(targetCatId => ({ targetCatId })) };
+    } catch (err) {
+      // Air v1 has no idempotency key. A failed dispatch may still have saved the user message.
+      if (err.savedId) {
+        new obsidian.Notice('消息已存入 Air，但分发失败，请在 Air 检查：' + err.message);
+        return { userMessageId: err.savedId, entries: [] };
+      }
+      if (!err.status || err.status >= 500) err.message += '。Air 可能已收到，请核对话题后再决定是否重发';
+      err.recipients = expected;
+      throw err;
+    }
+  }
+
+  // Compact pages exclude DMs on the server. Whitelist fields on the way out as well, so tool
+  // events, private messages and reasoning never enter the history or the quote basket.
+  async page(id, query) {
+    const data = await this.request(this.topic(id) + '/messages?compact=1&' + query);
+    if (!Array.isArray(data?.messages)) throw new Error('Air 没有返回有效的消息列表');
+    return data.messages.filter(m => m.topicId === id && m.channel === 'public' && ['user', 'agent'].includes(m.senderType));
+  }
+
+  async messages(id) {
+    const page = await this.page(id, 'limit=30');
+    return page.map(m => {
+      const user = m.senderType === 'user';
+      const status = { streaming: 'processing', complete: 'completed', error: 'failed', interrupted: 'interrupted' }[m.status];
+      const startedAt = Date.parse(m.createdAt);
+      return {
+        id: m.id, type: user ? 'user' : 'assistant', content: m.content || m.errorText || '',
+        ...(user ? {} : { catId: m.agentId }),
+        lifecycle: user ? { kind: 'input', startedAt } : {
+          kind: 'response', status, startedAt, inputMessageIds: m.triggerMessageId ? [m.triggerMessageId] : [],
+        },
+      };
+    });
+  }
+
+  async activity(id) {
+    const data = await this.request(this.topic(id) + '/queue');
+    if (data?.topicId !== id || !Array.isArray(data.items) || !Array.isArray(data.activeAgentIds)) throw new Error('Air 未返回当前话题的执行状态');
+    return {
+      executions: [], activeInvocations: data.activeAgentIds.map(catId => ({ catId })),
+      queue: data.items.map(item => ({ targetCats: item.pendingTargets })),
+    };
+  }
+
+  async cancel(id, agentId) {
+    // An empty agentId cancels the entire topic and clears the queue. Reserve it for "stop all".
+    if (agentId !== null && (typeof agentId !== 'string' || !agentId.trim())) throw new Error('无法确定要停止的 Air 成员');
+    const result = await this.request(this.topic(id) + '/cancel', { agentId: agentId ?? '' });
+    if (!result?.canceled) throw new Error('Air 未确认停止');
+  }
+
+  async search(query, limit) {
+    const data = await this.request('/search?channel=public&limit=' + limit + '&q=' + encodeURIComponent(query), null, this.client.timeouts.search);
+    const results = (data.messages || []).filter(m => m.channel === 'public' && ['user', 'agent'].includes(m.senderType)).map(m => {
+      // The search snippet collapses whitespace and can include attachment names. Locate the actual
+      // text on re-read before allowing a quote. Sequence is a locator, not a content revision.
+      const text = m.snippet || '';
+      const term = query.trim().split(/\s+/)[0];
+      const start = text.toLowerCase().indexOf(term.toLowerCase());
+      return {
+        threadId: m.topicId, threadTitle: m.topicTitle, messageId: m.messageId, contentRevision: 'air:' + m.seq,
+        speaker: m.senderType === 'user' ? 'user' : m.agentId, timestamp: Date.parse(m.createdAt),
+        snippet: { text }, highlights: start < 0 ? [] : [{ start, end: start + term.length }],
+      };
+    });
+    return { results, meta: { effectiveMode: 'lexical', hasMore: results.length === limit } };
+  }
+
+  async source(id, messageId, version, context) {
+    const match = /^air:(\d+)(?::([a-f0-9]{64}))?$/.exec(version);
+    const seq = Number(match?.[1]);
+    const gone = () => Object.assign(new Error('这条 Air 消息已不可读'), { memory: 'gone' });
+    if (!Number.isSafeInteger(seq) || seq < 1) throw gone();
+    const count = Math.min(3, Math.max(0, context || 0));
+    let page;
+    try {
+      page = await this.page(id, 'afterSeq=' + (seq - 1) + '&beforeSeq=' + (seq + count + 1) + '&limit=' + (count + 1));
+    } catch (err) { if (err.status === 404) throw gone(); throw err; }
+    const original = page.find(m => m.id === messageId && m.seq === seq);
+    if (!original) throw gone();
+    const project = m => ({
+      threadId: id, messageId: m.id, speaker: m.senderType === 'user' ? 'user' : m.agentId,
+      timestamp: Date.parse(m.createdAt), content: m.content || '',
+    });
+    const message = project(original);
+    message.contentRevision = 'air:' + seq + ':' + await localSHA256(message.content);
+    return {
+      message, updated: match[2] ? version !== message.contentRevision : context === undefined,
+      following: page.filter(m => m.seq > seq).slice(0, count).map(project),
+    };
+  }
+}
+
 class CatCafeClient {
   constructor(baseUrl, timeouts = CAFE_TIMEOUTS) {
-    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.baseUrl = baseUrl.trim().replace(/\/+$/, '').replace(/\/api\/v1$/, '');
+    this.air = null;
+    this.hub = false;
     this.timeouts = { ...CAFE_TIMEOUTS, ...timeouts };
     this.connected = false;
     this.cats = [];
@@ -700,7 +884,7 @@ class CatCafeClient {
     // Use Obsidian's requestUrl (goes through Node.js, bypasses CORS)
     const method = (options.method || 'GET').toUpperCase();
     const headers = {
-      'X-Cat-Cafe-User': 'default-user',
+      ...(!path.startsWith('/api/v1/') ? { 'X-Cat-Cafe-User': 'default-user' } : {}),
       ...(options.headers || {}),
     };
     const reqOpts = { url, method, headers, throw: false };
@@ -716,6 +900,9 @@ class CatCafeClient {
       const error = new Error(reason ? `${reason}（HTTP ${resp.status}）` : `HTTP ${resp.status}`);
       error.status = resp.status;
       error.code = code;
+      if (this.air) {
+        try { if (resp.json?.messageSaved) error.savedId = resp.json.messageId; } catch {}
+      }
       error.reason = reason;  // the cafe's own word for it: tells "no such route" from "no such message" (see _memoryRead)
       throw error;
     }
@@ -746,33 +933,46 @@ class CatCafeClient {
     return Promise.race([request, late]).finally(() => clearTimeout(timer));
   }
 
-  /** True when `baseUrl` answers like a Cat Cafe: /api/health is ok and /api/cats lists cats (not just any "ok"). */
+  /** Probe with reads only. A generic health response alone is not sufficient for discovery. */
   static async isCafe(baseUrl, timeouts = CAFE_TIMEOUTS) {
     const client = new CatCafeClient(baseUrl, { ...timeouts, read: timeouts.probe ?? CAFE_TIMEOUTS.probe });
-    if (!(await client.checkHealth())) return false;
     try {
-      const data = await client._fetch('/api/cats');
-      return Array.isArray(data?.cats);
-    } catch {
-      return false;
-    }
+      await client._health();
+      if (client.air) {
+        await Promise.all([client.air.cats(), client.air.topics('')]);
+        return true;
+      }
+      return Array.isArray((await client._fetch('/api/cats'))?.cats);
+    } catch { return false; }
   }
 
-  async checkHealth() {
-    try {
-      const data = await this._fetch('/api/health');
-      this.connected = data && data.status === 'ok';
-      this.lastError = null;
-      return this.connected;
-    } catch (err) {
-      this.connected = false;
-      this.lastError = err.message || 'Connection failed';
-      return false;
+  async _health() {
+    const url = new URL(this.baseUrl);
+    if (!['http:', 'https:'].includes(url.protocol) || url.search || url.hash || url.username || url.password) {
+      throw new Error('请填写猫咖服务地址，例如 http://localhost:3030');
     }
+    const airFirst = url.port === '3030';
+    const choices = this.air ? [true] : this.hub ? [false] : [airFirst, !airFirst];
+    for (const air of choices) {
+      this._stillInUse();
+      let health;
+      try {
+        health = await this._fetch(air ? '/api/v1/health' : '/api/health');
+      } catch (err) {
+        if (choices.length === 2 && air === airFirst && (err.status === 404 || err.name === 'SyntaxError')) continue;
+        throw err;
+      }
+      if (health?.status !== 'ok' || (air && !Array.isArray(health.adapters))) continue;
+      if (air) this.air ??= new AirApi(this);
+      else this.hub = true;
+      return;
+    }
+    throw new Error('未识别到 Clowder AI Air 或 Cat Cafe Hub');
   }
 
   // fetchCats / fetchThreads only read; connect() stores what they return (see _read).
   async fetchCats() {
+    if (this.air) return this.air.cats();
     try {
       const data = await this._fetch('/api/cats');
       const raw = (data && data.cats) || [];
@@ -793,6 +993,7 @@ class CatCafeClient {
   }
 
   async fetchThreads(projectPath) {
+    if (this.air) return this.air.topics(projectPath);
     try {
       const data = await this._fetch('/api/threads');
       const allThreads = (data && data.threads) || [];
@@ -808,6 +1009,7 @@ class CatCafeClient {
 
   async fetchThreadDetail(threadId) {
     try {
+      if (this.air) return (await this.air.request(this.air.topic(threadId))).topic;
       return await this._fetch(`/api/threads/${threadId}`);
     } catch (err) {
       console.warn('Clowder Atlas: Failed to fetch thread detail:', err.message);
@@ -822,6 +1024,8 @@ class CatCafeClient {
    * The cafe accepts only the fields it knows, so nothing else is sent.
    */
   async createThread({ temporaryTitle, projectPath, idempotencyKey }) {
+    this._stillInUse();
+    if (this.air) return this.air.createThread(temporaryTitle, projectPath);
     const body = { temporaryTitle, idempotencyKey };
     if (projectPath) body.projectPath = projectPath;
     const thread = await this._fetch('/api/threads', { method: 'POST', body: JSON.stringify(body) });
@@ -844,7 +1048,7 @@ class CatCafeClient {
   }
 
   /**
-   * Post one message, once. `key` is its idempotency key: sent again with the same key (a resend after an answer that
+   * On the original Hub, `key` is an idempotency key: sent again with the same key (a resend after an answer that
    * never came), the cafe gives back the message it already has instead of taking a second one.
    *
    * A message that quotes a note, a passage or another conversation says so by passing `words`: what the user wrote,
@@ -855,8 +1059,9 @@ class CatCafeClient {
    */
   async postMessage({ threadId = null, content, key, words = null, recipients = null, quotesCafe = false }) {
     this._stillInUse();
+    if (this.air && quotesCafe && words === null && !recipients?.length) throw new Error('无法确认 Air 引用的收件人');
     let to = recipients?.length ? [...recipients] : null;
-    if (!to && words !== null) {
+    if (!this.air && !to && words !== null) {
       let preview = null;
       try {
         preview = await this.previewRecipients(threadId, words);
@@ -873,7 +1078,8 @@ class CatCafeClient {
     if (key) body.idempotencyKey = key;
     if (to) body.mentions = to;
     try {
-      const resp = await this._fetch('/api/messages', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const resp = this.air ? await this.air.send(threadId, content, words, to)
+        : await this._fetch('/api/messages', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const cats = [...new Set((resp.entries || []).map(e => e.targetCatId).filter(Boolean))];
       if (cats.length && !this.destroyed) {
         const id = threadId || 'default';
@@ -883,7 +1089,7 @@ class CatCafeClient {
       }
       return { resp, recipients: to };
     } catch (err) {
-      err.recipients = to;  // already settled: a resend goes to the same cats
+      err.recipients ??= to;  // already settled: a resend goes to the same cats
       throw err;
     }
   }
@@ -939,6 +1145,7 @@ class CatCafeClient {
   }
 
   _memoryRead(path, timeoutMs = this.timeouts.read) {
+    if (this.air) return Promise.reject(Object.assign(new Error('Air 不支持旧版事情记忆'), { memory: 'unsupported' }));
     return this._sessionRequest(path, { timeoutMs });
   }
 
@@ -970,8 +1177,13 @@ class CatCafeClient {
 
   /** Read-only project projection for an explicitly enabled, visible Marauder chart. No file paths are sent. */
   async fetchProjectActiveExecutions(anchorThreadId) {
-    if (!this.connected || this.destroyed || !this.threads.some(t => t.id === anchorThreadId)) return [];
+    const anchor = this.threads.find(t => t.id === anchorThreadId);
+    if (!this.connected || this.destroyed || !anchor) return [];
     try {
+      if (this.air) {
+        const topics = await this.air.topics(anchor.projectPath);
+        return topics.flatMap(t => (t.activeAgentIds || []).map(catId => ({ threadId: t.id, catId, kind: 'live_invocation' })));
+      }
       const data = await this._sessionRequest('/api/threads/' + encodeURIComponent(anchorThreadId) + '/executions/active');
       return (Array.isArray(data?.executions) ? data.executions : [])
         .filter(e => typeof e.threadId === 'string' && typeof e.catId === 'string' && e.kind === 'live_invocation')
@@ -981,6 +1193,13 @@ class CatCafeClient {
 
   async readReplyActivity(threadId) {
     const pending = this._pendingReplies.get(threadId);
+    if (this.air) {
+      const state = await this.air.activity(threadId);
+      if (!state.queue.length && !state.activeInvocations.length && this._pendingReplies.get(threadId) === pending) {
+        this._pendingReplies.delete(threadId);
+      }
+      return state;
+    }
     const executions = await this._threadExecutions(threadId);
     let queue = null;
     try { queue = await this._sessionRequest(`/api/threads/${encodeURIComponent(threadId)}/queue`); }
@@ -1013,11 +1232,16 @@ class CatCafeClient {
 
   async stopCatReply(threadId, catId) {
     const pending = this._pendingReplies.get(threadId);
-    const executions = await this._threadExecutions(threadId);
-    const matches = (executions || []).filter(e => e.kind === 'live_invocation' && e.catId === catId);
-    if (matches.length) {
-      for (const e of matches) await this._cancelProjected(e, threadId);
-    } else await this._cancelCat(threadId, catId);  // tracker's pre-start window, or a Cafe predating execution projection
+    if (this.air) {
+      if (!catId) throw new Error('请选择要停止的 Air 成员');
+      await this.air.cancel(threadId, catId);
+    } else {
+      const executions = await this._threadExecutions(threadId);
+      const matches = (executions || []).filter(e => e.kind === 'live_invocation' && e.catId === catId);
+      if (matches.length) {
+        for (const e of matches) await this._cancelProjected(e, threadId);
+      } else await this._cancelCat(threadId, catId);  // pre-start window, or an older Cafe
+    }
     if (pending && this._pendingReplies.get(threadId) === pending) {
       const cats = pending.cats.filter(id => id !== catId);
       if (cats.length) this._pendingReplies.set(threadId, { cats, requests: pending.requests.map(r => ({ ...r, cats: r.cats.filter(id => id !== catId) })).filter(r => r.cats.length) });
@@ -1028,6 +1252,11 @@ class CatCafeClient {
   async stopThreadReplies(threadId, hintCatIds = []) {
     this._stillInUse();
     const pending = this._pendingReplies.get(threadId);
+    if (this.air) {
+      await this.air.cancel(threadId, null);
+      if (this._pendingReplies.get(threadId) === pending) this._pendingReplies.delete(threadId);
+      return;
+    }
     const hints = [...new Set([...hintCatIds, ...this.pendingReplyCats(threadId)])];
     const errors = [];
     // Clearing first prevents a queued reply from taking the slot released by a live cancellation.
@@ -1048,6 +1277,7 @@ class CatCafeClient {
 
   /** Messages in the user's cafe conversations that match `query`: the cafe's own answer, which says how it searched. */
   searchMessages(query, limit = 20) {
+    if (this.air) return this.air.search(query, limit);
     return this._memoryRead(`/api/evidence/search?resultUnit=message&messageSort=relevance&limit=${limit}&q=${encodeURIComponent(query)}`, this.timeouts.search);
   }
 
@@ -1056,6 +1286,7 @@ class CatCafeClient {
    * content revision it was quoted at). With `context` (0 to 3), its text as well, and that many messages after it.
    */
   readSource({ threadId, messageId, version = '' }, context) {
+    if (this.air) return this.air.source(threadId, messageId, version, context);
     return this._memoryRead(`/api/evidence/navigation-source?threadId=${encodeURIComponent(threadId)}&messageId=${encodeURIComponent(messageId)}`
       + (version ? `&contentRevision=${encodeURIComponent(version)}` : '') + (context === undefined ? '' : `&contextCount=${context}`));
   }
@@ -1091,16 +1322,15 @@ class CatCafeClient {
   /** One read, stored all at once; a client destroyed meanwhile (disconnected or replaced) keeps none of it. */
   async _read(projectPath) {
     if (this.destroyed) return false;  // a read queued behind one that outlived the client never goes out
-    let ok = false, error = null;
+    let ok = false, error = null, cats = this.cats, threads = this.threads;
     try {
-      const data = await this._fetch('/api/health');
-      ok = !!data && data.status === 'ok';
+      await this._health();
+      if (this.destroyed) return false;
+      [cats, threads] = await Promise.all([this.fetchCats(), this.fetchThreads(projectPath)]);
+      ok = true;
     } catch (err) {
       error = err.message || 'Connection failed';
     }
-    const [cats, threads] = ok && !this.destroyed
-      ? await Promise.all([this.fetchCats(), this.fetchThreads(projectPath)])
-      : [this.cats, this.threads];
     if (this.destroyed) return false;
     this.connected = ok;
     this.lastError = error;
@@ -1131,12 +1361,24 @@ class CatCafeClient {
   }
 
   getHubUrl() {
+    if (this.air) return this.baseUrl;
     // Web UI runs on port 3003 (one below the API default of 3004)
     const apiPort = parseInt(new URL(this.baseUrl).port, 10) || 3004;
     const webPort = apiPort - 1;
     const origin = new URL(this.baseUrl);
     origin.port = String(webPort);
     return origin.origin;
+  }
+
+  threadUrl(threadId) {
+    const id = encodeURIComponent(threadId);
+    return this.air ? this.baseUrl + '/?topic=' + id : this.getHubUrl() + '/thread/' + id;
+  }
+
+  async fetchMessages(threadId) {
+    if (this.air) return this.air.messages(threadId);
+    const data = await this._fetch(`/api/messages?threadId=${encodeURIComponent(threadId)}&limit=30&order=asc`);
+    return data?.messages || [];
   }
 
   /** Get full avatar image URL for a cat */
@@ -1887,7 +2129,7 @@ class ProvenanceLensView extends obsidian.ItemView {
       this._button(foot, '预览', () => new CafeMemoryModal(this.app, this.plugin, { show: c }).open(), 'atlas-lens-cite-open');
       const at = citationCoordinates(c.type, c.ref);
       if (at.threadId) {
-        const hub = this._button(foot, '在 Hub 打开', () => window.open(`${client.getHubUrl()}/thread/${encodeURIComponent(at.threadId)}`), 'atlas-lens-cite-open');
+        const hub = this._button(foot, client.air ? '在 Air 打开' : '在 Hub 打开', () => window.open(client.threadUrl(at.threadId)), 'atlas-lens-cite-open');
         hub.disabled = !client || c.cafe !== client.baseUrl;  // the conversation is in the cafe it was quoted from
       }
       this.plugin.citationStanding(c).then((standing) => {
@@ -2038,7 +2280,7 @@ class ClowderAtlasSettingTab extends obsidian.PluginSettingTab {
 
     new obsidian.Setting(containerEl)
       .setName('启用 Clowder AI 连接')
-      .setDesc('连接本地 Cat Cafe Hub，解锁猫咖实况、对话跟踪和满血模式')
+      .setDesc('连接本机 Clowder AI Air 或旧版 Cat Cafe Hub。对话列表只显示关联当前库的话题。')
       .addToggle(toggle => toggle
         .setValue(this.plugin.settings.catCafeEnabled)
         .onChange(async (value) => {
@@ -2050,6 +2292,7 @@ class ClowderAtlasSettingTab extends obsidian.PluginSettingTab {
             await this.plugin._disconnectCafe();
             new obsidian.Notice('已断开猫咖连接');
           }
+          _refreshConnStatus();
         }));
 
     const connStatus = containerEl.createDiv('atlas-settings-conn-status');
@@ -2058,7 +2301,7 @@ class ClowderAtlasSettingTab extends obsidian.PluginSettingTab {
       if (this.plugin.isCafeConnected) {
         const client = this.plugin.cafeClient;
         connStatus.createEl('span', {
-          text: `已连接 · ${client.cats.length} 只猫 · ${client.threads.length} 条对话`,
+          text: `已连接${client.air ? ' Air' : ''} · ${client.cats.length} 只猫 · ${client.threads.length} 条对话`,
           cls: 'atlas-conn-ok'
         });
       } else if (this.plugin.settings.catCafeEnabled) {
@@ -2084,17 +2327,17 @@ class ClowderAtlasSettingTab extends obsidian.PluginSettingTab {
         // Show hint based on error type
         const hint = connStatus.createDiv('atlas-conn-hint');
         if (errMsg.includes('abort') || errMsg.includes('timeout') || errMsg.includes('ECONNREFUSED') || errMsg.includes('Failed')) {
-          hint.textContent = '请确认 Cat Cafe Hub 正在运行（pnpm start）';
+          hint.textContent = '请确认 Clowder AI Air 或旧版 Cat Cafe Hub 正在运行';
         }
       }
     };
     _refreshConnStatus();
 
     new obsidian.Setting(containerEl)
-      .setName('Cat Cafe 地址')
-      .setDesc('API 地址（通常是 http://localhost:3004）')
+      .setName('猫咖地址')
+      .setDesc('Air 通常为 http://localhost:3030，旧版 Hub 为 http://localhost:3004。')
       .addText(text => text
-        .setPlaceholder('http://localhost:3004')
+        .setPlaceholder(DEFAULT_SETTINGS.catCafeAddress)
         .setValue(this.plugin.settings.catCafeAddress)
         .onChange(async (value) => {
           this.plugin.settings.catCafeAddress = value;
@@ -3993,7 +4236,7 @@ class CafeChatView extends obsidian.ItemView {
     const docs = links.createEl('button', { text: '安装说明', cls: 'atlas-btn' });
     docs.addEventListener('click', () => window.open(CLOWDER_INSTALL_URL));
     guide.createEl('p', {
-      text: '已经装好的话，先把猫咖打开再试；熟悉命令行也可以按安装说明从源码安装。地址不是默认的 localhost:3004 时，用「手动设置」填写。',
+      text: '已经装好的话，先把猫咖打开再试；熟悉命令行也可以按安装说明从源码安装。Air 默认端口为 3030，旧版 Hub 为 3004。其他地址可手动填写。',
       cls: 'atlas-cafe-install-note'
     });
   }
@@ -4147,7 +4390,7 @@ class CafeChatView extends obsidian.ItemView {
       const chip = this._mentionBar.createEl('button', {
         text: `@${name}`,
         cls: 'atlas-chat-mention-chip',
-        attr: { title: `插入 ${profile?.mention || '@' + name}` },
+        attr: { title: `插入 ${cat?.mention || profile?.mention || '@' + name}` },
       });
       chip.addEventListener('click', () => this._insertMention(cat));
       chip.addEventListener('focus', () => chip.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
@@ -4160,7 +4403,7 @@ class CafeChatView extends obsidian.ItemView {
     if (!this._input) return;
     const profile = SpecParser.resolveCatProfile(cat);
     const name = cat?.nickname || profile?.nickname || cat?.displayName || cat?.name || cat?.id || cat;
-    const mention = profile?.mention || `@${name}`;
+    const mention = cat?.mention || profile?.mention || `@${name}`;
     if (!this._input.value.includes(mention)) {
       this._input.value = `${mention} ${this._input.value}`.trim() + ' ';
     }
@@ -4311,15 +4554,14 @@ class CafeChatView extends obsidian.ItemView {
     newBtn.addEventListener('click', () => this.plugin.startNewConversation());
 
     const hubBtn = header.createEl('button', {
-      text: 'Hub',
+      text: client.air ? 'Air' : 'Hub',
       cls: 'atlas-chat-hub-btn',
       attr: { title: '在浏览器中打开此对话' }
     });
     addAtlasIcon(hubBtn, ['arrow-up-right', 'external-link']);
     hubBtn.addEventListener('click', () => {
       if (this._threadId) {
-        // Same page route the Hub web app links to: /thread/<id> (singular). /threads/<id> is a 404.
-        window.open(`${client.getHubUrl()}/thread/${encodeURIComponent(this._threadId)}`);
+        window.open(client.threadUrl(this._threadId));
       } else {
         window.open(client.getHubUrl());
       }
@@ -4369,7 +4611,7 @@ class CafeChatView extends obsidian.ItemView {
     const plugin = this.plugin;
     const client = plugin.cafeClient;
     this._configStatus.setText(plugin.isCafeConnected
-      ? `已连接 · ${plugin.settings.catCafeAddress} · ${client.cats.length} 只伙伴 · ${client.threads.length} 条对话`
+      ? `已连接${client.air ? ' Air' : ''} · ${plugin.settings.catCafeAddress} · ${client.cats.length} 只伙伴 · ${client.threads.length} 条对话`
       : `未连接：${client?.lastError || '连接失败'}`);
   }
 
@@ -4380,7 +4622,7 @@ class CafeChatView extends obsidian.ItemView {
     const row = parent.createDiv('atlas-chat-config-row');
     const input = row.createEl('input', {
       cls: 'atlas-chat-config-input',
-      attr: { id: 'atlas-chat-config-address', type: 'text', value: plugin.settings.catCafeAddress || '', placeholder: 'http://localhost:3004', spellcheck: 'false' },
+      attr: { id: 'atlas-chat-config-address', type: 'text', value: plugin.settings.catCafeAddress || '', placeholder: DEFAULT_SETTINGS.catCafeAddress, spellcheck: 'false' },
     });
     const go = row.createEl('button', { text: '保存并连接', cls: 'atlas-chat-config-action' });
     const connect = async () => {
@@ -4432,6 +4674,10 @@ class CafeChatView extends obsidian.ItemView {
     if ((!content && !passage && !citations.length) || !this.plugin.isCafeConnected) return;
     // Where this message goes is fixed when 发送 is pressed, before anything is awaited: this cafe, this thread.
     const client = this.plugin.cafeClient;
+    if (client.air && !this._threadId) {
+      new obsidian.Notice('请先点「+」为当前库新建 Air 话题，草稿会保留');
+      return;
+    }
     const cafe = client.baseUrl;
     const threadId = this._threadId ?? null;
     this._sending = true;
@@ -4477,7 +4723,7 @@ class CafeChatView extends obsidian.ItemView {
         if (summoned.length > 0) {
           const mentions = summoned.map(c => {
             const p = SpecParser.resolveCatProfile(c);
-            return p?.mention || `@${c.nickname || c.name || c.id}`;
+            return c.mention || p?.mention || `@${c.nickname || c.name || c.id}`;
           });
           fullContent += '\n\n' + mentions.join('\n');
           words += '\n\n' + mentions.join('\n');
@@ -4673,11 +4919,9 @@ class CafeChatView extends obsidian.ItemView {
     }
     const read = this._messageRead = {};
     try {
-      const data = await client._fetch(
-        `/api/messages?threadId=${encodeURIComponent(threadId)}&limit=30&order=asc`
-      );
+      const newMessages = await client.fetchMessages(threadId);
       if (!this._isCurrent(threadId, client) || this._messageRead !== read) return;  // switched, closed, or a newer read started
-      this._messages = (data && data.messages) || [];
+      this._messages = newMessages;
       this._messagesClient = client;
       this._renderMessages();
       await this._readActivity(threadId, client);
@@ -4699,7 +4943,9 @@ class CafeChatView extends obsidian.ItemView {
       this._messageArea.createDiv({
         text: this._threadId
           ? '暂无消息 — 召唤猫猫伴读或发起研讨会，讨论结论可存为待结晶笔记'
-          : '这个库在猫咖里还没有对话 — 发出的消息会进入猫咖的默认大厅',
+          : this.plugin.cafeClient?.air
+            ? '当前库还没有 Air 话题。点上方「+」新建话题，Air 会将此库目录关联为项目。'
+            : '这个库在猫咖里还没有对话 — 发出的消息会进入猫咖的默认大厅',
         cls: 'atlas-chat-empty'
       });
       return;
@@ -4992,11 +5238,8 @@ class CafeChatView extends obsidian.ItemView {
     if (!threadId || !this.plugin.isCafeConnected) return;
     const read = this._messageRead = {};
     try {
-      const data = await client._fetch(
-        `/api/messages?threadId=${encodeURIComponent(threadId)}&limit=30&order=asc`
-      );
+      const newMessages = await client.fetchMessages(threadId);
       if (!this._isCurrent(threadId, client) || this._messageRead !== read) return;
-      const newMessages = (data && data.messages) || [];
       if (messagesKey(newMessages) !== this._messagesKey) {  // new messages, or a reply's words or state changed
         this._messages = newMessages;
         this._messagesClient = client;
@@ -5115,9 +5358,11 @@ class CafeMemoryModal extends obsidian.Modal {
       return;
     }
     const browse = this._browse = contentEl.createDiv('atlas-memory-browse');
-    browse.createEl('p', { text: '在猫咖的其他对话里找原话，或翻看事情记忆，把要用的部分放进引用篮，和笔记选段一起交给猫猫。', cls: 'atlas-memory-desc' });
+    browse.createEl('p', { text: this._client?.air ? '在 Air 的公开话题消息中搜索原话。旧版事情记忆仅在 Hub 中可用。' : '在猫咖的其他对话里找原话，或翻看事情记忆，把要用的部分放进引用篮，和笔记选段一起交给猫猫。', cls: 'atlas-memory-desc' });
     const tabs = browse.createDiv({ cls: 'atlas-memory-tabs', attr: { role: 'tablist', 'aria-label': '找什么' } });
-    this._tabBtns = [['messages', '对话'], ['matters', '事情记忆']].map(([tab, text]) => {
+    const choices = [['messages', '对话']];
+    if (!this._client?.air) choices.push(['matters', '事情记忆']);
+    this._tabBtns = choices.map(([tab, text]) => {
       const button = tabs.createEl('button', { text, cls: 'atlas-memory-tab', attr: { role: 'tab', 'data-tab': tab } });
       button.addEventListener('click', () => this._switch(tab));
       return button;
@@ -5282,7 +5527,8 @@ class CafeMemoryModal extends obsidian.Modal {
     const source = await this._client.readSource({ threadId: hit.threadId, messageId: hit.messageId, version: hit.contentRevision }, 0);
     if (!source?.message) throw new Error('猫咖没有返回这条消息的原文');
     if (source.updated) throw new Error('这条消息在搜索之后有了改动，请重新搜索后再引用');
-    const part = citedParagraph(source.message.content || '', hit.snippet?.text || '', hit.highlights);
+    const part = hitParagraph(source.message.content || '', hit);
+    if (!part.text) throw new Error('搜索摘要与当前消息正文不一致，请打开原文选取文字');
     return this._collect(messageCitation(this._client, hit.threadTitle, source.message, part.text, part.start < 0 ? '附件或卡片文字' : ''), button);
   }
 
@@ -5429,8 +5675,9 @@ class CafeMemoryModal extends obsidian.Modal {
       part = { text: '', start: -1, end: -1 };
       this._note('这条消息在搜索之后有了改动，下面是现在的内容。请返回结果，重新搜索后再引用。');
     } else {
-      part = citedParagraph(content, hit.snippet?.text || '', hit.highlights);
-      if (part.start < 0) this._note('命中的文字来自这条消息的附件或卡片，不在下面的正文里；可以引用命中的那一小段。');
+      part = hitParagraph(content, hit);
+      if (!part.text) this._note('搜索摘要与当前消息正文不一致，请在下方原文中选取文字。');
+      else if (part.start < 0) this._note('命中的文字来自这条消息的附件或卡片，不在下面的正文里；可以引用命中的那一小段。');
     }
     if (message.truncated) this._note('这条消息很长，这里只显示开头的 20,000 字。');
     const body = view.createDiv({ cls: 'atlas-memory-body', attr: { tabindex: '0' } });
@@ -5460,9 +5707,9 @@ class CafeMemoryModal extends obsidian.Modal {
       marked.disabled = !quotable || !part.text;
       chosen.disabled = !quotable;
     }
-    const hub = actions.createEl('button', { text: '在 Hub 打开' });
+    const hub = actions.createEl('button', { text: this._client.air ? '在 Air 打开' : '在 Hub 打开' });
     addAtlasIcon(hub, ['arrow-up-right', 'external-link']);
-    hub.addEventListener('click', () => window.open(`${this._client.getHubUrl()}/thread/${encodeURIComponent(message.threadId)}`));
+    hub.addEventListener('click', () => window.open(this._client.threadUrl(message.threadId)));
     body.querySelector('mark')?.scrollIntoView({ block: 'center' });
   }
 
@@ -5535,9 +5782,8 @@ class SeminarModal extends obsidian.Modal {
     this.plugin = plugin;
     const isSet = optionsOrSet instanceof Set;
     const opts = isSet ? { preSummoned: optionsOrSet } : (optionsOrSet || {});
-    const initialIds = opts.preSummoned
-      ? [...opts.preSummoned]
-      : [...this.plugin.summonedCatIds];
+    const initialIds = [...(opts.preSummoned || this.plugin.summonedCatIds)]
+      .filter(id => !plugin.cafeClient?.air || plugin.cafeClient.findCat(id));
 
     // If no cats are currently summoned, pre-select first 3 online cats so user can start in 1 click
     if (initialIds.length === 0 && this.plugin.cafeClient?.cats?.length) {
@@ -5836,17 +6082,16 @@ class SeminarModal extends obsidian.Modal {
     const client = this._client;
     const current = () => this.plugin.cafeClient === client;
 
-    // Sync selected cats into global companion roster!
-    this.plugin.setSummonedCats([...this._selected]);
-
     const selectedCats = [...this._selected].map(id => client.findCat(id) || { id });
+    if (client.air && selectedCats.some(cat => !cat.mention)) throw new Error('有成员已不可用，请重新选择参会成员');
+    this.plugin.setSummonedCats([...this._selected]);
     const catNames = selectedCats.map(cat => {
       const p = SpecParser.resolveCatProfile(cat);
       return cat.nickname || p?.nickname || cat.displayName || cat.name || cat.id;
     });
     const mentions = selectedCats.map(cat => {
       const p = SpecParser.resolveCatProfile(cat);
-      return p?.mention || `@${cat.nickname || cat.name || cat.id}`;
+      return cat.mention || p?.mention || `@${cat.nickname || cat.name || cat.id}`;
     });
 
     // Build structured seminar message with standalone @mentions for A2A routing
@@ -6600,7 +6845,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
     const connected = this.isCafeConnected;
     brand.createEl('span', {
       cls: `atlas-conn-dot ${connected ? 'is-connected' : ''}`,
-      attr: { title: connected ? '已连接猫咖 Hub' : '未连接（点击打开对话面板连接猫咖）' }
+      attr: { title: connected ? '已连接猫咖' : '未连接（点击打开对话面板连接猫咖）' }
     });
     brand.addEventListener('click', () => {
       if (!connected) this.openCafeChat();  // connecting happens in the chat panel, not in Obsidian's settings
@@ -6624,7 +6869,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
 
   openSeminarModal(options = {}) {
     if (!this.isCafeConnected) {
-      new obsidian.Notice('请先连接猫咖 Hub');
+      new obsidian.Notice('请先连接猫咖');
       return;
     }
     new SeminarModal(this.app, this, options).open();
@@ -6633,7 +6878,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
   /** 引猫咖记忆: find words in other cafe conversations, or a matter page, to quote. `query` only fills the search box. */
   openCafeMemory(options = {}) {
     if (!this.isCafeConnected) {
-      new obsidian.Notice('请先连接猫咖 Hub');
+      new obsidian.Notice('请先连接猫咖');
       return;
     }
     new CafeMemoryModal(this.app, this, options).open();
@@ -6762,7 +7007,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
   // ── Cat Cafe Connection ──
 
   async _initCafeConnection() {
-    const addr = this.settings.catCafeAddress || 'http://localhost:3004';
+    const addr = this.settings.catCafeAddress || DEFAULT_SETTINGS.catCafeAddress;
     this.cafeClient?.destroy();  // one client, one poll loop
     const client = this.cafeClient = new CatCafeClient(addr, this.cafeTimeouts);
     // Disconnecting or switching address while this waits makes the attempt void: after every await it goes on only
@@ -6782,7 +7027,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
         if (!current()) return;
       }
       console.log(`Clowder Atlas: Connected to Cat Cafe! ${catCount} cats, ${threadCount} threads for this vault`);
-      new obsidian.Notice(`已连接猫咖：${catCount} 只猫在线，${this.summonedCatIds.size} 只伴读猫猫已就位`);
+      new obsidian.Notice(`已连接猫咖：${catCount} 只猫在线，${this.getSummonedCats().length} 只伴读猫猫已就位`);
       // Cats or threads changed in the cafe (or it went away): refresh the panels, in place while still connected
       client.startPolling(vaultPath, this.cafePollMs, () => {
         this.refreshAllViews({ companionsOnly: this.isCafeConnected });
@@ -6790,7 +7035,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
       });
     } else {
       console.warn('Clowder Atlas: Cat Cafe connection failed:', client.lastError);
-      new obsidian.Notice('猫咖连接失败 — 请确认 Cat Cafe Hub 正在运行');
+      new obsidian.Notice('猫咖连接失败 — 请确认 Air 或旧版 Hub 正在运行');
     }
     this.refreshAllViews();
     this.updateStatusBar();
@@ -6938,7 +7183,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
    */
   async startNewConversation() {
     if (!this.isCafeConnected) {
-      new obsidian.Notice('请先连接猫咖 Hub');
+      new obsidian.Notice('请先连接猫咖');
       return;
     }
     if (this._openingConversation) return;
@@ -6957,7 +7202,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
       const cited = this.chatCitations.length;
       new obsidian.Notice(`已新开对话「${title}」${passage ? passage.length > 1 ? `，${passage.length} 段选段跟过来了` : '，选段跟过来了' : ''}${cited ? `，${cited} 条猫咖引用也在引用篮里` : ''}`);
     } catch (err) {
-      new obsidian.Notice(`新对话没有建成：${err.message || '未知错误'}`);
+      new obsidian.Notice(`未能确认新对话：${err.message || '未知错误'}`);
     } finally {
       this._openingConversation = false;
     }
@@ -6989,7 +7234,7 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
 
   async _askCatsAboutNote(file) {
     if (!this.isCafeConnected) {
-      new obsidian.Notice('请先连接猫咖 Hub');
+      new obsidian.Notice('请先连接猫咖');
       return;
     }
     await this.openCafeChat({ attachFile: file });

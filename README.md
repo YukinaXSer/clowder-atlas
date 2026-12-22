@@ -32,7 +32,7 @@ Missing sources cannot be confirmed. A broken locator requires an explicit sourc
 - **Discuss or revise a passage.** Connect a running Clowder AI instance to chat about selections, start a seminar, or save replies as pending notes with source links. Compare a revision for a single passage before choosing to replace it.
 - **Bring in what was said elsewhere.** Search your other Clowder AI conversations, or its matter pages, and quote the words you need beside your note passages. A note saved from the discussion keeps where each quote came from, and the Lens checks that the original still reads the same.
 
-The chart, Lens, templates and local review work offline. Chat and passage revision use a separately running [Clowder AI](https://github.com/zts212653/clowder-ai) instance. The interface uses Chinese labels and English command names.
+The chart, Lens, templates and local review work offline. Chat and passage revision use a separately running [Clowder AI Air](https://github.com/meow-club/clowder-ai-air) or classic [Clowder AI](https://github.com/zts212653/clowder-ai) instance. The interface uses Chinese labels and English command names.
 
 ## Installation
 
@@ -49,7 +49,11 @@ This release supports **desktop Obsidian 1.14.5 or newer**. Version 1.14.5 is th
 3. A pending note can be reviewed and crystallized. Notes in `_atlas/pending/` move to `_atlas/crystals/` when crystallized; notes elsewhere stay in their own folders.
 4. To use companions, open **对话** and choose **一键连接猫咖**, or **填写地址**. Clowder AI must already be running. Connection settings and a roster refresh are available inside the chat panel's settings (gear) button.
 
-The default API address is `http://localhost:3004`. The connection is disabled until you enable it. Local note exploration does not require a Clowder AI account. Companion use depends on that instance's configuration, model accounts, and any provider charges.
+For Air, use `http://localhost:3030` (the default for new installs). The original Hub normally uses `http://localhost:3004`. Existing addresses are preserved. Air shows available members and unarchived topics associated with the current vault. If there are none, click **+** to create a topic with the vault directory as an Air project. The **Air** button opens that topic in a browser.
+
+On Air, **引猫咖记忆** searches public messages across topics. Matter pages are specific to the original Hub. Atlas compares routing previews for the question and the full quoted message on Air. A mismatch blocks sending. Air does not deduplicate by request key. Check the topic before repeating a timed-out action.
+
+The connection is disabled until you enable it. Local note exploration does not require a Clowder AI account. Companion use depends on that instance's configuration, model accounts, and any provider charges.
 
 ## Cross-file passage research
 
@@ -91,7 +95,7 @@ Different cats' versions for the same request can be swapped. A later follow-up 
 
 The plugin has no client-side telemetry and does not download code or runtime dependencies. It reads local note metadata and links for its views; file edits and exports stay within the vault through Obsidian APIs.
 
-When you enable the optional connection, it reads the configured Cat Cafe API for health, cats, threads, and messages, and loads avatar images from that instance's frontend. **One-click connect** probes the configured address and local ports 3004, 3000, 3001, 3005, 4000, and 8080. It does not scan other machines.
+When you enable the optional connection, it reads the configured Cat Cafe API for health, cats, threads, and messages, and loads avatar images from that instance's frontend. **One-click connect** probes the configured address and local ports 3030, 3004, 3000, 3001, 3005, 4000, and 8080. It does not scan other machines.
 
 Sending chat or a seminar sends your message and any attached material to that instance, which may forward it to its configured AI providers. Ordinary note attachment includes up to 1,000 characters in chat or 1,500 in a seminar; passage attachment includes the selected text, up to 90,000 characters. A seminar in a new conversation first creates that conversation in the instance, under the vault's path, with a temporary title from the attached note, passage lines, or topic. AI data retention and billing are controlled by that service and its providers.
 

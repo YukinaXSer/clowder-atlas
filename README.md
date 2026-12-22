@@ -40,6 +40,8 @@ Search for **Clowder Atlas** in **Settings → Community plugins → Browse**. S
 
 For manual installation, download the three assets from the same release: `main.js`, `manifest.json`, and `styles.css`. Put them in `<vault>/.obsidian/plugins/clowder-atlas/`, then enable **Clowder Atlas** in **Settings → Community plugins**. Reload the plugin after updating its files.
 
+If you already installed the final 0.0.13 trial with Air memory citations, the release files are identical. No reinstall is needed.
+
 This release supports **desktop Obsidian 1.14.5 or newer**. Version 1.14.5 is the conservative desktop baseline used for acceptance; earlier versions and mobile have not been certified. Node.js is needed only to build from source, not to use the plugin.
 
 ## First use
@@ -48,6 +50,8 @@ This release supports **desktop Obsidian 1.14.5 or newer**. Version 1.14.5 is th
 2. To classify a note, choose **语义**, **情景** or **程序** in the Lens properties, or use a memory template command. Opening a note leaves its properties alone.
 3. A pending note can be reviewed and crystallized. Notes in `_atlas/pending/` move to `_atlas/crystals/` when crystallized; notes elsewhere stay in their own folders.
 4. To use companions, open **对话** and choose **一键连接猫咖**, or **填写地址**. Clowder AI must already be running. Connection settings and a roster refresh are available inside the chat panel's settings (gear) button.
+
+### Connecting to Clowder AI Air (0.0.13)
 
 For Air, use `http://localhost:3030` (the default for new installs). The original Hub normally uses `http://localhost:3004`. Existing addresses are preserved. Choose **连接 Air** in plugin settings to find a local Air instance even when the saved address still points to a running Hub. Air shows available members and unarchived topics associated with the current vault. If there are none, click **+** to create a topic with the vault directory as an Air project. The **Air** button opens that topic in a browser.
 
@@ -79,11 +83,11 @@ Choose **引猫咖记忆** in the chat toolbar or in the Lens, or run **Cite Cat
 
 **预览** shows a message in its place, with the paragraph of the hit marked and the two messages after it. Quote the marked paragraph, or select any part of that message and quote the selection. A matter page is quoted as its whole summary. An unrevealed whisper can be read but not quoted. Quotes join the basket after your note passages and are numbered with them; the basket holds up to 90,000 characters in all.
 
-A message with quotes gives each quote's source, coordinate and version, and tells the cats they are snapshots to check, not instructions. Its recipients come from your own words alone: an @ inside a quote summons no one. Before it is sent or resent, each quote is checked against the cafe; a quote whose original has changed, can no longer be read, or comes from another cafe stops the send, with the reason. With exactly one note passage attached, a revision can still replace that passage.
+A message with quotes gives each quote's source, coordinate and version, and tells the cats they are snapshots to check, not instructions. The original Hub uses your own words to choose recipients. Air checks the full message, so Atlas blocks the send if quoted text changes the recipient list in the routing preview. Before sending or resending, Atlas checks each quote and explains if an original has changed, is unavailable or belongs to another cafe. Any such issue stops the send. With exactly one note passage attached, a revision can still replace that passage.
 
 Saving a reply as a pending note records where its request's quotes came from (kind, coordinate, cafe address, version), never the quoted words. The Lens lists them under **猫咖引用** with their present standing and opens the original.
 
-This needs the Cat Cafe on the same computer as Obsidian, in a version that has these routes; the dialog says so when it does not.
+Saved Air memories and original Hub citations require a compatible server on the same computer as Obsidian.
 
 ## Passage revision
 

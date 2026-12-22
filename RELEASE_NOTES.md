@@ -1,10 +1,12 @@
-# 0.0.13 — Clowder AI Air local trial
+# 0.0.13 — Clowder AI Air and memory citations
 
-- Connect to Air on port 3030 or use the original Hub. The configured address takes precedence over local discovery.
-- See available agents and vault topics, create a topic with **+**, send chat or seminar messages, follow replies, stop generation, and open the current topic in Air.
-- Search Air public messages, filter recent global and vault-project memories on the local Air instance, and recheck quoted text. Legacy matter pages remain available on the original Hub.
-- The Lens distinguishes unsent basket items from a note's saved citations and recognizes notes with only `atlas_evidence`. Blank searches prompt for a keyword, and multi-word searches locate the term visible in the Air snippet.
-- Check Air before retrying after a timeout. Its v1 API has no request-key deduplication.
+- Connect to Clowder AI Air on `localhost:3030` or keep using the original Hub. Existing addresses are preserved. If both are running, choose **连接 Air** in plugin settings to switch to Air.
+- Chat lists unarchived Air topics linked to the current vault. Use **+** to create a topic and register the vault directory as an Air project. You can start a seminar, follow replies, stop generation and open the topic in Air.
+- Open **引猫咖记忆** to search public messages or quote saved memories from local Air. Choose **全局** or **本库项目**. Project memory requires a topic with the vault as its primary project. The original Hub still supports matter pages.
+- The Lens shows unsent basket items separately from saved sources. Save a reply with **存为待结晶笔记** to review its citations on the new note. This also fixes missing citations on notes that only have `atlas_evidence`, blank searches and multi-word matches.
+- Atlas rechecks quotes before sending. A changed or unavailable source or a mismatch in Air's recipient previews stops the send. After a timeout, check the Air topic before retrying to avoid duplicates.
+
+For manual installation on desktop Obsidian 1.14.5 or newer, use `main.js`, `manifest.json` and `styles.css` from this release together, then reload the plugin. The final 0.0.13 trial with Air memory citations has identical files and needs no reinstall.
 
 # 0.0.12 — local reference changes
 

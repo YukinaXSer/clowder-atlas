@@ -1,3 +1,13 @@
+# 0.0.13 — Clowder AI Air and memory citations
+
+- Connect to Clowder AI Air on `localhost:3030` or keep using the original Hub. Existing addresses are preserved. If both are running, choose **连接 Air** in plugin settings to switch to Air.
+- Chat lists unarchived Air topics linked to the current vault. Use **+** to create a topic and register the vault directory as an Air project. You can start a seminar, follow replies, stop generation and open the topic in Air.
+- Open **引猫咖记忆** to search public messages or quote saved memories from local Air. Choose **全局** or **本库项目**. Project memory requires a topic with the vault as its primary project. The original Hub still supports matter pages.
+- The Lens shows unsent basket items separately from saved sources. Save a reply with **存为待结晶笔记** to review its citations on the new note. This also fixes missing citations on notes that only have `atlas_evidence`, blank searches and multi-word matches.
+- Atlas rechecks quotes before sending. A changed or unavailable source or a mismatch in Air's recipient previews stops the send. After a timeout, check the Air topic before retrying to avoid duplicates.
+
+For manual installation on desktop Obsidian 1.14.5 or newer, use `main.js`, `manifest.json` and `styles.css` from this release together, then reload the plugin. The final 0.0.13 trial with Air memory citations has identical files and needs no reinstall.
+
 # 0.0.12 — local reference changes
 
 - Reference checking is a quiet section at the bottom of the Lens. Unchanged references occupy one line; changed ones show current material inline, with no standalone catalog or normal review modal.

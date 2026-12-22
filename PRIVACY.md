@@ -18,9 +18,9 @@ Plugin preferences, summoned companion IDs, failed message content and attachmen
 
 ## Optional requests
 
-After connection is enabled, the plugin reads health, cats, threads, and messages from the configured Cat Cafe API. Roster checks repeat every 30 seconds while connected; open chat also reads its conversation's messages every 5 seconds, and every 1.5 seconds while a cat's reply is being written or just after you send. Avatar URLs use that instance's frontend origin. The client uses the existing Cat Cafe `default-user` convention; it is not a general-purpose authenticated multi-user client. Each request has a time limit, after which the plugin stops waiting for it.
+After connection is enabled, the plugin reads health, cats, threads, and messages from the configured Cat Cafe API. Roster checks repeat every 30 seconds while connected; open chat also reads its conversation's messages every 5 seconds, and every 1.5 seconds while a cat's reply is being written or just after you send. Avatar URLs use that instance's frontend origin. For the original Hub the client uses the existing Cat Cafe `default-user` convention; it is not a general-purpose authenticated multi-user client. Each request has a time limit, after which the plugin stops waiting for it.
 
-The one-click connection action probes the saved address and these loopback ports: 3004, 3000, 3001, 3005, 4000, 8080. No automatic connection probe runs in a fresh install. User-clicked download/help links open GitHub in your browser; paper links open arXiv.
+The one-click connection action probes the saved address and these loopback ports: 3030, 3004, 3000, 3001, 3005, 4000, 8080. The dedicated **连接 Air** button probes only local ports for the v1 API, starting with 3030. No automatic connection probe runs in a fresh install. User-clicked download/help links open GitHub in your browser; paper links open arXiv.
 
 Sending chat or starting a seminar posts the message to the configured Cat Cafe. Included material is visible to that instance and may be sent to its model providers. Normal note previews are limited to 1,000 characters for chat and 1,500 for seminars. A selected passage is sent in full, with a 90,000-character input limit. Failures can retain that same material locally for recovery.
 
@@ -32,7 +32,17 @@ The plugin does not include analytics, advertising requests, remote script execu
 
 The unsent passage tray and request-bound source snapshots (selected text, vault-relative paths, and selection positions) persist in unencrypted local `data.json` without automatic expiry. Explicit removal or sending consumes the tray; failed sends and request history are retained. Selecting additional notes does not send them until you send a message or start a seminar. Multi-passage messages include only the selected excerpts and their source labels/relative paths, not surrounding note content. These messages go to the configured Cat Cafe, which may forward them to its AI providers. Saving a reply creates explicit local source links only for the requests that reply identifies.
 
-## Quotes from other Cat Cafe conversations and matter pages
+## Clowder AI Air
+
+Air uses the configured server's `/api/v1` routes on the same port as its web interface. Atlas does not ask Air for a Hub session. It filters the topic list by vault path locally. Creating a topic sends the vault path and title and can register the vault as a working project for Air agents. Topic activity comes from the topic list and queue. Stopping an entire topic also clears its queue.
+
+Chat requests use compact message pages. Explicit searches use the public channel across topics. Atlas excludes direct messages and does not display or save reasoning or tool events. It checks quoted messages by sequence, topic, message ID and a local digest of the returned text. The quote basket, request records and saved notes follow the retention rules below. Air does not provide the original Hub's matter pages.
+
+Opening **Air 记忆** reads recent saved items from the loopback Air server via a read-only `/api/v1/memory/items` request. The default scope is global. Selecting the vault project sends a matching primary topic ID in the request header. Atlas also checks the returned project path locally. It excludes agent memories and other projects. The filter runs locally without sending the note title, selection or filter terms. Viewing a saved citation in the Lens, selecting its star, opening a preview or checking a quote before sending can read the same scoped list again because Air v1 has no single-item read route. Results stay in memory. An explicitly collected item keeps the entire quoted text in the local basket. Its source record uses the scope, ID, kind, date, server address and a digest. The digest covers the memory's scope, project, kind and text. A changed or unverifiable item blocks sending. Sending a quote shares the memory with the target conversation and potentially its model providers.
+
+When you send a message with quoted material, the Air routing preview receives both your own words and the full draft in separate requests. Atlas blocks the final post if the previews disagree. Air determines delivery at post time. A timeout can occur after the server has accepted a message or created a topic. Atlas does not automatically repeat those writes.
+
+## Quotes from other Cat Cafe conversations and matter pages on the original Hub
 
 **引猫咖记忆** reads beyond the conversations of this vault: the messages of your other Cat Cafe conversations, and the cafe's matter pages. It uses the routes the cafe's own web app reads them by, and they answer only a request made directly from the computer the cafe runs on.
 
@@ -51,7 +61,7 @@ Opening the star chart makes no network requests. Astrolabe source portals, shar
 
 Selecting a star explicitly checks only that note's Cafe citations, through the same session reads and one-minute cache as the Lens. Previewing a source reads its original on demand. No note body or file path is sent for these checks, and the original text is not saved by the star chart.
 
-Only after you enable **活点** while connected and the chart is visible does it read the project's active execution projection, using one known bound conversation as the route anchor. At most one request is in flight; subsequent reads wait at least ten seconds. Only executions matching the chart's explicitly bound current-Cafe conversations are displayed. A live marker means the bound conversation is active, not that a cat is reading that note. Switching off 活点, hiding or closing the chart, disconnecting or changing Cafe retires the loop and ignores late answers. Unsupported or failed reads leave the local contributor view available. Execution reads reuse the in-memory session cookie described above; no new persistent activity log is created.
+Only after you enable **活点** while connected and the chart is visible does it read the project's active execution projection, using one known bound conversation as the route anchor. At most one request is in flight; subsequent reads wait at least ten seconds. Only executions matching the chart's explicitly bound current-Cafe conversations are displayed. A live marker means the bound conversation is active, not that a cat is reading that note. Switching off 活点, hiding or closing the chart, disconnecting or changing Cafe retires the loop and ignores late answers. Unsupported or failed reads leave the local contributor view available. On the original Hub, execution reads reuse the in-memory session cookie described above; no new persistent activity log is created.
 
 ## Local source-note evidence (0.0.12)
 

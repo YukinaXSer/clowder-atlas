@@ -49,7 +49,7 @@ This release supports **desktop Obsidian 1.14.5 or newer**. Version 1.14.5 is th
 3. A pending note can be reviewed and crystallized. Notes in `_atlas/pending/` move to `_atlas/crystals/` when crystallized; notes elsewhere stay in their own folders.
 4. To use companions, open **对话** and choose **一键连接猫咖**, or **填写地址**. Clowder AI must already be running. Connection settings and a roster refresh are available inside the chat panel's settings (gear) button.
 
-For Air, use `http://localhost:3030` (the default for new installs). The original Hub normally uses `http://localhost:3004`. Existing addresses are preserved. Air shows available members and unarchived topics associated with the current vault. If there are none, click **+** to create a topic with the vault directory as an Air project. The **Air** button opens that topic in a browser.
+For Air, use `http://localhost:3030` (the default for new installs). The original Hub normally uses `http://localhost:3004`. Existing addresses are preserved. Choose **连接 Air** in plugin settings to find a local Air instance even when the saved address still points to a running Hub. Air shows available members and unarchived topics associated with the current vault. If there are none, click **+** to create a topic with the vault directory as an Air project. The **Air** button opens that topic in a browser.
 
 On Air, **引猫咖记忆** searches public messages across topics. Matter pages are specific to the original Hub. Atlas compares routing previews for the question and the full quoted message on Air. A mismatch blocks sending. Air does not deduplicate by request key. Check the topic before repeating a timed-out action.
 

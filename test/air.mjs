@@ -172,3 +172,23 @@ ProvenanceLensView.prototype._renderCitations.call(lens, element(), {}, {
 }, 1);
 assert.equal(buttons.find(b => b.label.includes('打开')).disabled, true);
 console.log('PASS offline Lens renders saved citations and disables the server link');
+
+// Both servers running, with the Hub address saved. The explicit Air button must never select a Hub.
+const plugin = new box.module.exports();
+plugin.settings = { catCafeAddress: 'http://localhost:3004', catCafeEnabled: true };
+plugin.cafeScanPorts = [3030, 3004];
+assert.equal(await plugin.findCafe(), 'http://localhost:3004');
+assert.equal((await plugin.oneClickConnect(true)).status, 'not-found');
+assert.equal(plugin.settings.catCafeAddress, 'http://localhost:3004');
+route('/health', { status: 'ok', adapters: ['mock'] });
+route('/agents', { agents });
+route('/topics', { topics: [] });
+plugin.saveSettings = async () => {};
+plugin._initCafeConnection = async () => {
+  plugin.cafeClient = new CatCafeClient(plugin.settings.catCafeAddress);
+  await plugin.cafeClient.connect('/vault');
+};
+assert.equal((await plugin.oneClickConnect(true)).status, 'connected');
+assert.ok(plugin.cafeClient.air);
+assert.equal(plugin.settings.catCafeAddress, address);
+console.log('PASS explicit Air switch bypasses a live saved Hub and preserves it if Air is missing');

@@ -20,7 +20,7 @@ Plugin preferences, summoned companion IDs, failed message content and attachmen
 
 After connection is enabled, the plugin reads health, cats, threads, and messages from the configured Cat Cafe API. Roster checks repeat every 30 seconds while connected; open chat also reads its conversation's messages every 5 seconds, and every 1.5 seconds while a cat's reply is being written or just after you send. Avatar URLs use that instance's frontend origin. For the original Hub the client uses the existing Cat Cafe `default-user` convention; it is not a general-purpose authenticated multi-user client. Each request has a time limit, after which the plugin stops waiting for it.
 
-The one-click connection action probes the saved address and these loopback ports: 3030, 3004, 3000, 3001, 3005, 4000, 8080. No automatic connection probe runs in a fresh install. User-clicked download/help links open GitHub in your browser; paper links open arXiv.
+The one-click connection action probes the saved address and these loopback ports: 3030, 3004, 3000, 3001, 3005, 4000, 8080. The dedicated **连接 Air** button probes only local ports for the v1 API, starting with 3030. No automatic connection probe runs in a fresh install. User-clicked download/help links open GitHub in your browser; paper links open arXiv.
 
 Sending chat or starting a seminar posts the message to the configured Cat Cafe. Included material is visible to that instance and may be sent to its model providers. Normal note previews are limited to 1,000 characters for chat and 1,500 for seminars. A selected passage is sent in full, with a 90,000-character input limit. Failures can retain that same material locally for recovery.
 

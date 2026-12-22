@@ -934,10 +934,10 @@ class CatCafeClient {
   }
 
   /** Probe with reads only. A generic health response alone is not sufficient for discovery. */
-  static async isCafe(baseUrl, timeouts = CAFE_TIMEOUTS) {
+  static async isCafe(baseUrl, timeouts = CAFE_TIMEOUTS, airOnly = false) {
     const client = new CatCafeClient(baseUrl, { ...timeouts, read: timeouts.probe ?? CAFE_TIMEOUTS.probe });
     try {
-      await client._health();
+      await client._health(airOnly);
       if (client.air) {
         await Promise.all([client.air.cats(), client.air.topics('')]);
         return true;
@@ -946,13 +946,13 @@ class CatCafeClient {
     } catch { return false; }
   }
 
-  async _health() {
+  async _health(airOnly = false) {
     const url = new URL(this.baseUrl);
     if (!['http:', 'https:'].includes(url.protocol) || url.search || url.hash || url.username || url.password) {
       throw new Error('请填写猫咖服务地址，例如 http://localhost:3030');
     }
     const airFirst = url.port === '3030';
-    const choices = this.air ? [true] : this.hub ? [false] : [airFirst, !airFirst];
+    const choices = airOnly || this.air ? [true] : this.hub ? [false] : [airFirst, !airFirst];
     for (const air of choices) {
       this._stillInUse();
       let health;
@@ -2348,28 +2348,26 @@ class ClowderAtlasSettingTab extends obsidian.PluginSettingTab {
           }
         }));
 
-    // One-click connect (same search as the chat panel) + where to get Clowder AI
+    const connect = async (btn, airOnly) => {
+      btn.setDisabled(true);
+      btn.setButtonText('查找中…');
+      try {
+        const outcome = await this.plugin.oneClickConnect(airOnly);
+        if (outcome.status === 'connected') this.display();
+        else if (outcome.status === 'failed') new obsidian.Notice(`无法连接 ${outcome.address}：${outcome.error}`);
+        else if (outcome.status === 'not-found') new obsidian.Notice(airOnly
+          ? '没有找到本机 Air，请先启动 Air 或手动填写地址。原连接已保留。'
+          : '没有找到运行中的猫咖，请先启动猫咖。');
+      } finally {
+        btn.setButtonText(airOnly ? '连接 Air' : '自动查找');
+        btn.setDisabled(false);
+      }
+    };
     new obsidian.Setting(containerEl)
       .setName('一键连接猫咖')
-      .setDesc('自动查找本机正在运行的猫咖，填好地址并打开连接。还没安装猫咖的话，先下载安装。')
-      .addButton(btn => btn
-        .setButtonText('一键连接')
-        .setCta()
-        .onClick(async () => {
-          btn.setButtonText('查找中…');
-          btn.setDisabled(true);
-          const outcome = await this.plugin.oneClickConnect();
-          if (outcome.status === 'connected') {
-            new obsidian.Notice(`已连接猫咖：${outcome.address}`);
-            this.display(); // refresh the whole page: toggle, status and address
-            return;
-          }
-          new obsidian.Notice(outcome.status === 'failed'
-            ? `找到了猫咖（${outcome.address}），但没能连上：${outcome.error}`
-            : '本机没有找到运行中的猫咖 — 已安装的话先打开它；还没安装可以点「下载猫咖」');
-          btn.setButtonText('一键连接');
-          btn.setDisabled(false);
-        }))
+      .setDesc('同时运行两版时，点「连接 Air」切到本机 Air。「自动查找」优先使用已保存的地址。')
+      .addButton(btn => btn.setButtonText('连接 Air').setCta().onClick(() => connect(btn, true)))
+      .addButton(btn => btn.setButtonText('自动查找').onClick(() => connect(btn, false)))
       .addButton(btn => btn
         .setButtonText('下载猫咖')
         .onClick(() => window.open(CLOWDER_RELEASES_URL)));
@@ -7008,10 +7006,11 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
 
   // ── Cat Cafe Connection ──
 
-  async _initCafeConnection() {
+  async _initCafeConnection(airOnly = false) {
     const addr = this.settings.catCafeAddress || DEFAULT_SETTINGS.catCafeAddress;
     this.cafeClient?.destroy();  // one client, one poll loop
     const client = this.cafeClient = new CatCafeClient(addr, this.cafeTimeouts);
+    if (airOnly) client.air = new AirApi(client);  // pin the explicit switch across discovery and activation
     // Disconnecting or switching address while this waits makes the attempt void: after every await it goes on only
     // while its client is still the plugin's client, so nothing is shown, saved or started for a stale connection.
     const current = () => this.cafeClient === client;
@@ -7065,24 +7064,29 @@ class ClowderAtlasPlugin extends obsidian.Plugin {
    * address, switch the connection on (persisted) and connect.
    * Returns { status: 'connected' | 'failed' | 'not-found', address?, error? }.
    */
-  async oneClickConnect() {
-    const address = await this.findCafe();
+  async oneClickConnect(airOnly = false) {
+    const previous = this.cafeClient;
+    const address = await this.findCafe(airOnly);
+    if (this.cafeClient !== previous) return { status: 'failed', address: address || this.settings.catCafeAddress, error: '连接已切换' };
     if (!address) return { status: 'not-found' };
     this.settings.catCafeEnabled = true;
     this.settings.catCafeAddress = address;
     await this.saveSettings();
-    await this._initCafeConnection();
-    return this.isCafeConnected
+    if (this.cafeClient !== previous || this.settings.catCafeAddress !== address || !this.settings.catCafeEnabled) {
+      return { status: 'failed', address, error: '连接已切换' };
+    }
+    await this._initCafeConnection(airOnly);
+    return this.isCafeConnected && (!airOnly || this.cafeClient.air)
       ? { status: 'connected', address }
       : { status: 'failed', address, error: this.cafeClient?.lastError || '连接失败' };
   }
 
-  /** The configured address first, then the usual local ports; returns the first that answers like a Cat Cafe. */
-  async findCafe() {
-    const candidates = [this.settings.catCafeAddress, ...this.cafeScanPorts.map((p) => `http://localhost:${p}`)]
+  /** Automatic discovery prefers the saved address. The Air button only probes local v1 endpoints. */
+  async findCafe(airOnly = false) {
+    const candidates = [!airOnly && this.settings.catCafeAddress, ...this.cafeScanPorts.map((p) => `http://localhost:${p}`)]
       .filter(Boolean).map((a) => a.trim().replace(/\/+$/, ''));
     for (const base of new Set(candidates)) {
-      if (await CatCafeClient.isCafe(base, this.cafeTimeouts)) return base;
+      if (await CatCafeClient.isCafe(base, this.cafeTimeouts, airOnly)) return base;
     }
     return null;
   }

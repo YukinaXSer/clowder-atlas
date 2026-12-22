@@ -855,7 +855,9 @@ class AirApi {
     if (!project && scope !== 'global') throw new Error('无法读取这个范围的 Air 记忆');
     this.client._stillInUse();
     const data = await this.client._fetch('/api/v1/memory/items?scope=' + scope, {
-      headers: project ? { 'X-Clowder-Topic-Id': anchor.id } : {},
+      // Ask for Air's scoped list even if the topic disappeared since the last roster poll.
+      // An unresolvable topic alone would otherwise fall back to listing every project.
+      headers: project ? { 'X-Clowder-Topic-Id': anchor.id, 'X-Clowder-CLI': '1' } : {},
     });
     this.client._stillInUse();
     if (!Array.isArray(data?.items)) throw new Error('Air 没有返回有效的记忆列表');

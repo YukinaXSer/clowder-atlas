@@ -182,6 +182,7 @@ assert.deepEqual(plain(calls.at(-1).headers), {});
 assert.deepEqual(plain((await client.air.memoryItems('project')).items), [projectItem]);
 assert.equal(calls.at(-1).url.search, '?scope=project');
 assert.equal(calls.at(-1).headers['X-Clowder-Topic-Id'], 'vault-topic');
+assert.equal(calls.at(-1).headers['X-Clowder-CLI'], '1'); // keep server-side filtering if this topic vanishes
 assert.ok(!calls.at(-1).url.href.includes('vault'));
 const remote = new CatCafeClient('https://example.invalid');
 await remote.connect('/vault');

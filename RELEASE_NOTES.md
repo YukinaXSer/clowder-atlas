@@ -2,7 +2,8 @@
 
 - Connect to Air on port 3030 or use the original Hub. The configured address takes precedence over local discovery.
 - See available agents and vault topics, create a topic with **+**, send chat or seminar messages, follow replies, stop generation, and open the current topic in Air.
-- Search Air public messages and recheck quoted text. Legacy matter pages remain available on the original Hub.
+- Search Air public messages, filter recent global and vault-project memories on the local Air instance, and recheck quoted text. Legacy matter pages remain available on the original Hub.
+- The Lens distinguishes unsent basket items from a note's saved citations and recognizes notes with only `atlas_evidence`. Blank searches prompt for a keyword, and multi-word searches locate the term visible in the Air snippet.
 - Check Air before retrying after a timeout. Its v1 API has no request-key deduplication.
 
 # 0.0.12 — local reference changes

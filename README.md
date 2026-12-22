@@ -30,7 +30,7 @@ Missing sources cannot be confirmed. A broken locator requires an explicit sourc
 - **Trace a source.** See note properties at the top of the Lens, read incoming and outgoing link excerpts, and jump back to the original text.
 - **Collect and review.** Add excerpts from multiple notes to one tray. Use templates to organize notes, review pending insights before keeping them, or export notes to an Obsidian Canvas.
 - **Discuss or revise a passage.** Connect a running Clowder AI instance to chat about selections, start a seminar, or save replies as pending notes with source links. Compare a revision for a single passage before choosing to replace it.
-- **Bring in what was said elsewhere.** Search your other Clowder AI conversations, or its matter pages, and quote the words you need beside your note passages. A note saved from the discussion keeps where each quote came from, and the Lens checks that the original still reads the same.
+- **Bring in what was said elsewhere.** Quote conversations, saved Air memories or original Hub matter pages alongside your note passages. A note saved from the discussion keeps where each quote came from, and the Lens checks that the original still reads the same.
 
 The chart, Lens, templates and local review work offline. Chat and passage revision use a separately running [Clowder AI Air](https://github.com/meow-club/clowder-ai-air) or classic [Clowder AI](https://github.com/zts212653/clowder-ai) instance. The interface uses Chinese labels and English command names.
 
@@ -51,7 +51,7 @@ This release supports **desktop Obsidian 1.14.5 or newer**. Version 1.14.5 is th
 
 For Air, use `http://localhost:3030` (the default for new installs). The original Hub normally uses `http://localhost:3004`. Existing addresses are preserved. Choose **连接 Air** in plugin settings to find a local Air instance even when the saved address still points to a running Hub. Air shows available members and unarchived topics associated with the current vault. If there are none, click **+** to create a topic with the vault directory as an Air project. The **Air** button opens that topic in a browser.
 
-On Air, **引猫咖记忆** searches public messages across topics. Matter pages are specific to the original Hub. Atlas compares routing previews for the question and the full quoted message on Air. A mismatch blocks sending. Air does not deduplicate by request key. Check the topic before repeating a timed-out action.
+On Air, **引猫咖记忆** offers public messages across topics and saved memories on the local Air instance. Matter pages are specific to the original Hub. Atlas compares routing previews for the question and the full quoted message on Air. A mismatch blocks sending. Air does not deduplicate by request key. Check the topic before repeating a timed-out action.
 
 The connection is disabled until you enable it. Local note exploration does not require a Clowder AI account. Companion use depends on that instance's configuration, model accounts, and any provider charges.
 
@@ -71,7 +71,9 @@ Cat replies display headings, emphasis, hanging lists, citation badges, tables a
 
 Click **停止** in a running reply to stop that companion. The run bar above the input stops this conversation and clears waiting replies. With an empty draft, the Send button also becomes Stop; typing a follow-up or adding a passage or citation restores Send while the run-bar Stop remains available. Escape works from an empty focused input. Already generated text stays in the conversation and can be saved or excerpted after cancellation.
 
-## Quoting other conversations and matter pages
+## Quoting conversations and saved memories
+
+On a local Air connection, open **Air 记忆** and select **全局** for global memories or **本库项目** for this vault's project. Project memory needs an unarchived topic with the vault as its primary project. The **+** action in chat creates one. Filter the recent list locally, preview a memory, then choose **+ 引用篮** to add the entire entry. Air v2.0.49 exposes up to 500 recent global items and 50 in the active project scope. An item beyond that window cannot be verified for sending. The Lens shows unsent basket counts separately from saved sources. Choose **存为待结晶笔记** on the reply to see the sources on the new note.
 
 Choose **引猫咖记忆** in the chat toolbar or in the Lens, or run **Cite Cat Cafe Memory**. Type what to look for and press Enter: the dialog lists matching messages from your other Cat Cafe conversations and says how the cafe searched (by the letter or by meaning, in full or in part). Nothing is searched until you ask. **事情记忆** lists the cafe's matter pages, the cats' written summaries of things settled, each with its own range of application.
 

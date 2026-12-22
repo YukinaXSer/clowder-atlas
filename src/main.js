@@ -2129,7 +2129,7 @@ class ProvenanceLensView extends obsidian.ItemView {
       this._button(foot, '预览', () => new CafeMemoryModal(this.app, this.plugin, { show: c }).open(), 'atlas-lens-cite-open');
       const at = citationCoordinates(c.type, c.ref);
       if (at.threadId) {
-        const hub = this._button(foot, client.air ? '在 Air 打开' : '在 Hub 打开', () => window.open(client.threadUrl(at.threadId)), 'atlas-lens-cite-open');
+        const hub = this._button(foot, client?.air ? '在 Air 打开' : '在 Hub 打开', () => window.open(client.threadUrl(at.threadId)), 'atlas-lens-cite-open');
         hub.disabled = !client || c.cafe !== client.baseUrl;  // the conversation is in the cafe it was quoted from
       }
       this.plugin.citationStanding(c).then((standing) => {
@@ -5993,7 +5993,9 @@ class SeminarModal extends obsidian.Modal {
       ? '发到选中的对话里，默认是右侧对话栏正在看的那个。'
       : opened
         ? `新对话「${opened.title}」已经建好，再点开会会发到这里。`
-        : '新建一个对话来开会，先叫「研讨会 · …」；第一只发言的猫猫会按讨论内容给它起名。';
+        : this._client?.air
+          ? '在 Air 新建研讨话题，将当前库目录关联为项目。'
+          : '新建一个对话来开会，先叫「研讨会 · …」；第一只发言的猫猫会按讨论内容给它起名。';
   }
 
   _renderCatOption(grid, cat, client) {

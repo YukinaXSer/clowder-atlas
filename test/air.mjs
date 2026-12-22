@@ -20,8 +20,8 @@ const host = {
   Notice: class { constructor(text) { notices.push(text); } },
 };
 const box = { module: {}, require: () => host, console, URL, TextEncoder, crypto, setTimeout, clearTimeout, clearInterval };
-vm.runInNewContext(source + '\nmodule.exports.t = {CatCafeClient, CAFE_SCAN_PORTS, hitParagraph, messageCitation};', box);
-const { CatCafeClient, CAFE_SCAN_PORTS, hitParagraph, messageCitation } = box.module.exports.t;
+vm.runInNewContext(source + '\nmodule.exports.t = {CatCafeClient, CAFE_SCAN_PORTS, hitParagraph, messageCitation, ProvenanceLensView};', box);
+const { CatCafeClient, CAFE_SCAN_PORTS, hitParagraph, messageCitation, ProvenanceLensView } = box.module.exports.t;
 const plain = value => JSON.parse(JSON.stringify(value));
 const address = 'http://localhost:3030';
 const topic = { id: 't1', title: 'Book', projects: [{ path: '/other' }, { path: '/vault' }], activeAgentIds: ['a'] };
@@ -155,3 +155,20 @@ assert.equal((await hub.fetchMessages('t1'))[0].id, 'hub');
 assert.equal(hub.threadUrl('t1'), 'http://localhost:3003/thread/t1');
 assert.equal(await CatCafeClient.isCafe(address), true); // Hub can listen on 3030, too
 console.log('PASS original Hub remains available, including on port 3030');
+
+// Notes with old Cafe references must render while the connection is switched off.
+const element = () => ({ createDiv: element, createEl: element, dataset: {} });
+const buttons = [];
+const lens = {
+  plugin: { cafeClient: null, isCafeConnected: false, citationStanding: async () => ({ state: 'offline' }) },
+  _button(parent, label) {
+    const button = { label };
+    buttons.push(button);
+    return button;
+  },
+};
+ProvenanceLensView.prototype._renderCitations.call(lens, element(), {}, {
+  atlas_evidence: [{ type: 'message', ref: 't1#u', cafe: address, version: citation.version }],
+}, 1);
+assert.equal(buttons.find(b => b.label.includes('打开')).disabled, true);
+console.log('PASS offline Lens renders saved citations and disables the server link');
